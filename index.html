@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172b4d">
+  <meta name="description" content="Administración de inventarios de Barrio Digital">
+  <title>Barrio Administración | Barrio Invent</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <section id="loginView" class="login-screen">
+    <form id="loginForm" class="login-card">
+      <div class="brand-mark">BD</div>
+      <p class="eyebrow">BARRIO DIGITAL</p>
+      <h1>Barrio Administración</h1>
+      <p class="muted">Acceso seguro a Barrio Invent</p>
+      <label for="loginEmail">Correo electrónico</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label for="loginPassword">Contraseña</label>
+      <div class="password-wrap">
+        <input id="loginPassword" type="password" autocomplete="current-password" required>
+        <button id="togglePassword" class="reveal" type="button" aria-label="Mostrar contraseña">Ver</button>
+      </div>
+      <button class="btn btn-primary btn-wide" type="submit">Iniciar sesión</button>
+      <p id="loginMessage" class="form-message" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="appView" class="app-shell" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand"><div class="brand-mark small">BD</div><div><strong>Barrio</strong><span>Administración</span></div></div>
+      <div class="business-picker"><label for="businessSelect">NEGOCIO ACTIVO</label><select id="businessSelect"></select></div>
+      <nav class="nav-menu" aria-label="Navegación principal">
+        <button class="nav-item active" data-view="dashboard">Resumen</button>
+        <button class="nav-item" data-view="products">Productos</button>
+        <button class="nav-item" data-view="categories">Categorías</button>
+        <button class="nav-item" data-view="movements">Movimientos</button>
+        <button class="nav-item" data-view="activity">Actividad</button>
+        <button class="nav-item" data-view="users">Usuarios y permisos</button>
+        <button class="nav-item platform-only" data-view="businesses" hidden>Negocios</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="user-chip"><span class="avatar" id="userInitials">BD</span><div><strong id="userEmail">Usuario</strong><small id="userRole">Cuenta activa</small></div></div><button id="logoutBtn" class="logout-btn">Cerrar sesión</button></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar"><button id="menuToggle" class="menu-toggle" aria-label="Abrir menú">☰</button><div><p class="eyebrow" id="pageEyebrow">PANEL DE CONTROL</p><h1 id="pageTitle">Resumen</h1></div><div class="topbar-right"><span class="connection-dot"></span><span>Conexión segura</span></div></header>
+      <div id="notice" class="notice" hidden></div>
+      <section id="view-dashboard" class="view">
+        <div class="welcome-row"><div><p class="eyebrow">INVENTARIO</p><h2 id="welcomeTitle">Control de tu negocio</h2><p class="muted">Consulta existencias y actividad de operación.</p></div><button class="btn btn-primary" data-action="new-product">Nuevo producto</button></div>
+        <div class="stats-grid"><article class="stat-card"><span>Productos activos</span><strong id="statProducts">—</strong><small>Registros en catálogo</small></article><article class="stat-card"><span>Unidades en existencia</span><strong id="statStock">—</strong><small>Stock acumulado</small></article><article class="stat-card"><span>Por debajo del mínimo</span><strong id="statLow">—</strong><small>Requieren atención</small></article><article class="stat-card"><span>Movimientos recientes</span><strong id="statMovements">—</strong><small>Historial disponible</small></article></div>
+        <div class="content-grid"><article class="panel"><div class="panel-heading"><div><h3>Productos por revisar</h3><p class="muted">Existencias iguales o menores al mínimo</p></div><button class="text-button" data-view="products">Ver productos</button></div><div id="lowStockList" class="simple-list"></div></article><article class="panel"><div class="panel-heading"><div><h3>Últimos movimientos</h3><p class="muted">Actividad de inventario</p></div><button class="text-button" data-view="movements">Ver historial</button></div><div id="recentMovements" class="simple-list"></div></article></div>
+      </section>
+
+      <section id="view-products" class="view" hidden><div class="section-toolbar"><div><h2>Productos</h2><p class="muted">Catálogo y existencias del negocio seleccionado.</p></div><button class="btn btn-primary" data-action="new-product">Agregar producto</button></div><div class="filter-row"><input id="productSearch" class="search-input" type="search" placeholder="Buscar por nombre, código o marca"><select id="productStatus"><option value="active">Activos</option><option value="all">Todos</option><option value="low">Stock bajo</option></select></div><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Precio venta</th><th>Existencia</th><th>Estado</th><th></th></tr></thead><tbody id="productsBody"></tbody></table></div></section>
+
+      <section id="view-categories" class="view" hidden><div class="section-toolbar"><div><h2>Categorías</h2><p class="muted">Organiza los productos de este negocio.</p></div><button class="btn btn-primary" data-action="new-category">Nueva categoría</button></div><div id="categoriesList" class="category-grid"></div></section>
+
+      <section id="view-movements" class="view" hidden><div class="section-toolbar"><div><h2>Movimientos</h2><p class="muted">Entradas, salidas y ajustes registrados.</p></div><button class="btn btn-primary" data-action="new-movement">Registrar movimiento</button></div><div class="filter-row"><input id="movementSearch" class="search-input" type="search" placeholder="Buscar producto o referencia"></div><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Existencia anterior</th><th>Existencia nueva</th><th>Referencia</th></tr></thead><tbody id="movementsBody"></tbody></table></div></section>
+
+      <section id="view-activity" class="view" hidden><div class="section-toolbar"><div><h2>Actividad</h2><p class="muted">Registro de acciones disponibles para tu cuenta.</p></div></div><div id="activityList" class="activity-list"></div></section>
+
+      <section id="view-users" class="view" hidden><div class="section-toolbar"><div><h2>Usuarios y permisos</h2><p class="muted">Administra el acceso al negocio seleccionado.</p></div><button class="btn btn-primary" data-action="new-user">Asignar usuario</button></div><div class="table-wrap"><table><thead><tr><th>Usuario ID</th><th>Rol</th><th>Cargo</th><th>Estado</th><th>Permisos</th><th></th></tr></thead><tbody id="usersBody"></tbody></table></div><p class="helper-note">El esquema actual no expone correos de otros usuarios desde el navegador. Por seguridad, la identificación se muestra mediante su UUID.</p></section>
+
+      <section id="view-businesses" class="view" hidden><div class="section-toolbar"><div><h2>Negocios</h2><p class="muted">Alta de negocios dentro de Barrio Invent.</p></div><button class="btn btn-primary" data-action="new-business">Crear negocio</button></div><div class="table-wrap"><table><thead><tr><th>Negocio</th><th>Slug</th><th>Tipo</th><th>Estado</th><th></th></tr></thead><tbody id="businessesBody"></tbody></table></div></section>
+    </main>
+  </div>
+
+  <dialog id="modal" class="modal"><form id="modalForm" method="dialog"><div class="modal-heading"><div><p class="eyebrow" id="modalEyebrow">BARRIO INVENT</p><h2 id="modalTitle">Formulario</h2></div><button type="button" class="modal-close" id="modalClose" aria-label="Cerrar">×</button></div><div id="modalFields" class="modal-fields"></div><p id="modalMessage" class="form-message" role="alert"></p><div class="modal-actions"><button type="button" class="btn btn-quiet" id="modalCancel">Cancelar</button><button type="submit" class="btn btn-primary" id="modalSubmit">Guardar</button></div></form></dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
