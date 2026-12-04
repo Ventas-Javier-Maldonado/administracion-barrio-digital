@@ -1785,6 +1785,7 @@ async function startApp() {
   return true;
 }
 
+
 /* =========================================
    INICIO DE BARRIO CATÁLOGOS
 ========================================= */
@@ -1802,12 +1803,12 @@ async function catalogStartApp() {
   $("userInitials").textContent =
     initials(state.user.email || state.user.id);
 
+  await catalogLoadBusinesses();
+
   $("userRole").textContent =
     state.isCatalogGeneralAdmin
       ? "Administración general"
       : "Administrador de Catálogos";
-
-  await catalogLoadBusinesses();
 
   document.querySelectorAll(".nav-item").forEach(el => {
     el.hidden = !["dashboard", "products"].includes(
