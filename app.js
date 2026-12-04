@@ -1,4 +1,3 @@
-
 /* Barrio Administración | Inventario y Catálogos */
 "use strict";
 
