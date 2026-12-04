@@ -54,10 +54,16 @@ const initials = value =>
     .join("");
 
 let activeProject =
-  localStorage.getItem("bd-admin-project") || "invent";
+  BD_VALID_RECOVERY ||
+  localStorage.getItem("bd-admin-project") ||
+  "invent";
 
 if (!["invent", "catalogos"].includes(activeProject)) {
   activeProject = "invent";
+}
+
+if (BD_VALID_RECOVERY) {
+  localStorage.setItem("bd-admin-project", BD_VALID_RECOVERY);
 }
 
 /* =========================================
@@ -66,7 +72,6 @@ if (!["invent", "catalogos"].includes(activeProject)) {
 
 function notify(message, isError = false) {
   const el = $("notice");
-
   if (!el) return;
 
   el.textContent = message;
@@ -94,9 +99,7 @@ function showError(target, error) {
 
 async function queryOrThrow(query) {
   const { data, error } = await query;
-
   if (error) throw error;
-
   return data || [];
 }
 
@@ -108,11 +111,9 @@ function installProjectSelector() {
   if ($("projectSelector")) return;
 
   const form = $("loginForm");
-
   if (!form) return;
 
   const wrapper = document.createElement("div");
-
   wrapper.className = "field-full";
   wrapper.style.marginBottom = "16px";
 
@@ -120,31 +121,174 @@ function installProjectSelector() {
     <label for="projectSelector">
       Sistema que deseas administrar
     </label>
-
-    <select
-      id="projectSelector"
-      style="width:100%"
-    >
+    <select id="projectSelector" style="width:100%">
       <option value="invent">Barrio Inventario</option>
       <option value="catalogos">Barrio Catálogos</option>
     </select>
   `;
 
   form.prepend(wrapper);
-
   $("projectSelector").value = activeProject;
 
   $("projectSelector").addEventListener("change", event => {
     activeProject = event.target.value;
 
-    localStorage.setItem(
-      "bd-admin-project",
-      activeProject
-    );
-
+    localStorage.setItem("bd-admin-project", activeProject);
     $("loginMessage").textContent = "";
   });
 }
+
+/* =========================================
+   RECUPERACIÓN DE CONTRASEÑA
+========================================= */
+
+function recoveryClient() {
+  return activeProject === "catalogos"
+    ? bdCatalogosSupabase
+    : bdSupabase;
+}
+
+function showRecoveryRequest() {
+  $("loginForm").hidden = true;
+  $("recoveryUpdateForm").hidden = true;
+  $("recoveryRequestForm").hidden = false;
+
+  $("recoveryEmail").value = $("loginEmail").value.trim();
+  $("recoveryRequestMessage").textContent = "";
+}
+
+function showRecoveryUpdate() {
+  $("loginForm").hidden = true;
+  $("recoveryRequestForm").hidden = true;
+  $("recoveryUpdateForm").hidden = false;
+
+  $("recoveryUpdateMessage").textContent = "";
+}
+
+function returnToLogin() {
+  $("recoveryRequestForm").hidden = true;
+  $("recoveryUpdateForm").hidden = true;
+  $("loginForm").hidden = false;
+  $("loginMessage").textContent = "";
+}
+
+$("forgotPasswordBtn").addEventListener("click", () => {
+  showRecoveryRequest();
+});
+
+$("backToLoginBtn").addEventListener("click", () => {
+  returnToLogin();
+});
+
+$("recoveryRequestForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const button = event.currentTarget.querySelector(
+    'button[type="submit"]'
+  );
+
+  const email = $("recoveryEmail").value.trim();
+
+  $("recoveryRequestMessage").textContent = "";
+  button.disabled = true;
+
+  try {
+    const redirectUrl = new URL(
+      window.location.pathname,
+      window.location.origin
+    );
+
+    redirectUrl.searchParams.set("bd-recovery", activeProject);
+
+    const { error } = await recoveryClient().auth.resetPasswordForEmail(
+      email,
+      {
+        redirectTo: redirectUrl.toString()
+      }
+    );
+
+    if (error) throw error;
+
+    $("recoveryRequestMessage").style.color = "#25866a";
+    $("recoveryRequestMessage").textContent =
+      "Si el correo está registrado en este sistema, recibirás un enlace para restablecer tu contraseña.";
+  } catch (error) {
+    showError("recoveryRequestMessage", error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("recoveryUpdateForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const button = event.currentTarget.querySelector(
+    'button[type="submit"]'
+  );
+
+  const password = $("newPassword").value;
+  const confirmation = $("confirmNewPassword").value;
+
+  $("recoveryUpdateMessage").textContent = "";
+
+  if (password.length < 8) {
+    $("recoveryUpdateMessage").textContent =
+      "La contraseña debe tener al menos 8 caracteres.";
+    return;
+  }
+
+  if (password !== confirmation) {
+    $("recoveryUpdateMessage").textContent =
+      "Las contraseñas no coinciden.";
+    return;
+  }
+
+  button.disabled = true;
+
+  try {
+    const client = recoveryClient();
+
+    const { data, error: sessionError } =
+      await client.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!data.session) {
+      throw new Error(
+        "El enlace no tiene una sesión válida. Solicita otro correo de recuperación."
+      );
+    }
+
+    const { error } = await client.auth.updateUser({
+      password
+    });
+
+    if (error) throw error;
+
+    await client.auth.signOut();
+
+    $("newPassword").value = "";
+    $("confirmNewPassword").value = "";
+
+    window.history.replaceState(
+      {},
+      document.title,
+      window.location.pathname
+    );
+
+    $("recoveryUpdateForm").hidden = true;
+    $("loginForm").hidden = false;
+    $("loginPassword").value = "";
+
+    $("loginMessage").style.color = "#25866a";
+    $("loginMessage").textContent =
+      "Contraseña actualizada. Ya puedes iniciar sesión.";
+  } catch (error) {
+    showError("recoveryUpdateMessage", error);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 /* =========================================
    BARRIO INVENTARIO
@@ -522,7 +666,6 @@ async function catalogRefreshAll() {
   }
 
   await catalogLoadProducts();
-
   renderAll();
 }
 
@@ -560,7 +703,6 @@ function catalogRenderProducts() {
 
   const rows = state.products.filter(p => {
     if (status === "active" && !p.activo) return false;
-
     if (status === "low") return false;
 
     return [
@@ -581,19 +723,12 @@ function catalogRenderProducts() {
         <td>
           <strong>${safe(p.nombre)}</strong>
           <br>
-          <span class="muted">
-            ${safe(p.codigo || "")}
-          </span>
+          <span class="muted">${safe(p.codigo || "")}</span>
         </td>
-
         <td>${safe(p.codigo || "—")}</td>
-
         <td>${safe(p.categoria || "—")}</td>
-
         <td>${money(p.precio)}</td>
-
         <td>—</td>
-
         <td>
           <span class="pill ${
             !p.activo
@@ -611,16 +746,13 @@ function catalogRenderProducts() {
             }
           </span>
         </td>
-
         <td>
           <div class="row-actions">
             <button
               class="small-action"
               data-action="edit-product"
               data-id="${safe(p.id)}"
-            >
-              Editar
-            </button>
+            >Editar</button>
           </div>
         </td>
       </tr>
@@ -628,9 +760,7 @@ function catalogRenderProducts() {
     : `
       <tr>
         <td colspan="7">
-          <div class="empty-state">
-            No se encontraron productos.
-          </div>
+          <div class="empty-state">No se encontraron productos.</div>
         </td>
       </tr>
     `;
@@ -643,44 +773,19 @@ function catalogRenderProducts() {
 
 function catalogNewProduct(product = null) {
   const fields = [
-    field(
-      "nombre",
-      "Nombre del producto",
-      "text",
-      product?.nombre || "",
-      { required: true, full: true }
-    ),
-
-    field(
-      "codigo",
-      "Código",
-      "text",
-      product?.codigo || ""
-    ),
-
-    field(
-      "categoria",
-      "Categoría",
-      "text",
-      product?.categoria || ""
-    ),
-
-    field(
-      "precio",
-      "Precio",
-      "number",
-      product?.precio ?? 0,
-      { min: 0, step: "0.01" }
-    ),
-
-    field(
-      "descripcion",
-      "Descripción",
-      "textarea",
-      product?.descripcion || "",
-      { full: true }
-    ),
-
+    field("nombre", "Nombre del producto", "text", product?.nombre || "", {
+      required: true,
+      full: true
+    }),
+    field("codigo", "Código", "text", product?.codigo || ""),
+    field("categoria", "Categoría", "text", product?.categoria || ""),
+    field("precio", "Precio", "number", product?.precio ?? 0, {
+      min: 0,
+      step: "0.01"
+    }),
+    field("descripcion", "Descripción", "textarea", product?.descripcion || "", {
+      full: true
+    }),
     field(
       "colores",
       "Colores separados por coma",
@@ -689,7 +794,6 @@ function catalogNewProduct(product = null) {
         ? product.colores.join(", ")
         : product?.colores || ""
     ),
-
     field(
       "tamanos",
       "Tamaños separados por coma",
@@ -698,37 +802,18 @@ function catalogNewProduct(product = null) {
         ? product.tamanos.join(", ")
         : product?.tamanos || ""
     ),
-
-    field(
-      "imagen_url",
-      "URL de imagen",
-      "text",
-      product?.imagen_url || "",
-      { full: true }
-    ),
-
-    field(
-      "disponible",
-      "Disponible",
-      "checkbox",
-      product?.disponible ?? true
-    ),
-
-    field(
-      "activo",
-      "Producto activo",
-      "checkbox",
-      product?.activo ?? true
-    )
+    field("imagen_url", "URL de imagen", "text", product?.imagen_url || "", {
+      full: true
+    }),
+    field("disponible", "Disponible", "checkbox", product?.disponible ?? true),
+    field("activo", "Producto activo", "checkbox", product?.activo ?? true)
   ].join("");
 
   openModal(
     product
       ? "Editar producto de Catálogos"
       : "Nuevo producto de Catálogos",
-
     fields,
-
     async values => {
       const allowed = state.isCatalogGeneralAdmin
         ? true
@@ -806,7 +891,6 @@ function renderDashboard() {
     );
 
   $("statLow").textContent = low.length;
-
   $("statMovements").textContent = state.movements.length;
 
   $("welcomeTitle").textContent =
@@ -819,7 +903,6 @@ function renderDashboard() {
           <strong>${safe(p.nombre)}</strong>
           <small>${safe(p.codigo || "Sin código")}</small>
         </div>
-
         <span class="pill warn">
           ${safe(p.stock)} / mín. ${safe(p.stock_minimo)}
         </span>
@@ -834,14 +917,9 @@ function renderDashboard() {
       <div class="simple-row">
         <div>
           <strong>${safe(m.producto?.nombre || "Producto")}</strong>
-          <small>
-            ${safe(m.tipo)} · ${dateTime(m.creado_en)}
-          </small>
+          <small>${safe(m.tipo)} · ${dateTime(m.creado_en)}</small>
         </div>
-
-        <span class="simple-value">
-          ${safe(m.cantidad)}
-        </span>
+        <span class="simple-value">${safe(m.cantidad)}</span>
       </div>
     `).join("")
     : `<div class="empty-state">
@@ -906,18 +984,10 @@ function renderProducts() {
                 ${safe(p.marca || p.presentacion || "")}
               </span>
             </td>
-
             <td>${safe(p.codigo || "—")}</td>
-
             <td>${safe(cat)}</td>
-
             <td>${money(p.precio_venta)}</td>
-
-            <td>
-              ${safe(p.stock)}
-              ${safe(p.unidad_medida || "")}
-            </td>
-
+            <td>${safe(p.stock)} ${safe(p.unidad_medida || "")}</td>
             <td>
               <span class="pill ${
                 !p.activo ? "bad" : low ? "warn" : "good"
@@ -931,7 +1001,6 @@ function renderProducts() {
                 }
               </span>
             </td>
-
             <td>
               <div class="row-actions">
                 ${
@@ -939,7 +1008,6 @@ function renderProducts() {
                     ? `<button class="small-action" data-action="edit-product" data-id="${safe(p.id)}">Editar</button>`
                     : ""
                 }
-
                 ${
                   state.permissions.registrar_movimientos
                     ? `<button class="small-action" data-action="move-product" data-id="${safe(p.id)}">Mover</button>`
@@ -953,9 +1021,7 @@ function renderProducts() {
     : `
       <tr>
         <td colspan="7">
-          <div class="empty-state">
-            No se encontraron productos.
-          </div>
+          <div class="empty-state">No se encontraron productos.</div>
         </td>
       </tr>
     `;
@@ -966,13 +1032,10 @@ function renderCategories() {
     ? state.categories.map(c => `
       <article class="category-card">
         <strong>${safe(c.nombre)}</strong>
-
         <p>${safe(c.descripcion || "Sin descripción")}</p>
-
         <span class="pill ${c.activo ? "good" : "bad"}">
           ${c.activo ? "Activa" : "Inactiva"}
         </span>
-
         ${
           state.permissions.gestionar_productos
             ? `
@@ -981,18 +1044,14 @@ function renderCategories() {
                   class="small-action"
                   data-action="edit-category"
                   data-id="${safe(c.id)}"
-                >
-                  Editar
-                </button>
+                >Editar</button>
               </div>
             `
             : ""
         }
       </article>
     `).join("")
-    : `<div class="empty-state">
-        Todavía no hay categorías.
-      </div>`;
+    : `<div class="empty-state">Todavía no hay categorías.</div>`;
 }
 
 function renderMovements() {
@@ -1017,11 +1076,7 @@ function renderMovements() {
     ? rows.map(m => `
       <tr>
         <td>${dateTime(m.creado_en)}</td>
-
-        <td>
-          <strong>${safe(m.producto?.nombre || "Producto")}</strong>
-        </td>
-
+        <td><strong>${safe(m.producto?.nombre || "Producto")}</strong></td>
         <td>
           <span class="pill ${
             m.tipo === "ingreso"
@@ -1029,11 +1084,8 @@ function renderMovements() {
               : m.tipo === "salida"
                 ? "warn"
                 : ""
-          }">
-            ${safe(m.tipo)}
-          </span>
+          }">${safe(m.tipo)}</span>
         </td>
-
         <td>${safe(m.cantidad)}</td>
         <td>${safe(m.stock_anterior)}</td>
         <td>${safe(m.stock_nuevo)}</td>
@@ -1043,9 +1095,7 @@ function renderMovements() {
     : `
       <tr>
         <td colspan="7">
-          <div class="empty-state">
-            No hay movimientos para mostrar.
-          </div>
+          <div class="empty-state">No hay movimientos para mostrar.</div>
         </td>
       </tr>
     `;
@@ -1056,24 +1106,19 @@ function renderActivities() {
     ? state.activities.map(a => `
       <article class="activity-item">
         <span class="activity-mark"></span>
-
         <div>
           <strong>
             ${safe(a.accion || "Actividad")}
             ${a.entidad ? ` · ${safe(a.entidad)}` : ""}
           </strong>
-
           <p>${safe(a.descripcion || "Acción registrada")}</p>
-
           <small>
             ${dateTime(a.creado_en)} · ${safe(a.usuario_id || "")}
           </small>
         </div>
       </article>
     `).join("")
-    : `<div class="empty-state">
-        No hay actividad disponible.
-      </div>`;
+    : `<div class="empty-state">No hay actividad disponible.</div>`;
 }
 
 function renderMembers() {
@@ -1091,28 +1136,21 @@ function renderMembers() {
         return `
           <tr>
             <td><strong>${safe(m.usuario_id)}</strong></td>
-
             <td>${safe(m.rol)}</td>
-
             <td>${safe(m.cargo || "—")}</td>
-
             <td>
               <span class="pill ${m.activo ? "good" : "bad"}">
                 ${m.activo ? "Activo" : "Inactivo"}
               </span>
             </td>
-
             <td>${count} de 6</td>
-
             <td>
               <button
                 class="small-action"
                 data-action="toggle-member"
                 data-id="${safe(m.usuario_id)}"
                 data-active="${m.activo}"
-              >
-                ${m.activo ? "Desactivar" : "Activar"}
-              </button>
+              >${m.activo ? "Desactivar" : "Activar"}</button>
             </td>
           </tr>
         `;
@@ -1133,34 +1171,26 @@ function renderBusinesses() {
     ? state.businesses.map(b => `
       <tr>
         <td><strong>${safe(b.nombre)}</strong></td>
-
         <td>${safe(b.slug)}</td>
-
         <td>${safe(b.tipo_negocio)}</td>
-
         <td>
           <span class="pill ${b.activo ? "good" : "bad"}">
             ${b.activo ? "Activo" : "Inactivo"}
           </span>
         </td>
-
         <td>
           <button
             class="small-action"
             data-action="select-business"
             data-id="${safe(b.id)}"
-          >
-            Abrir
-          </button>
+          >Abrir</button>
         </td>
       </tr>
     `).join("")
     : `
       <tr>
         <td colspan="5">
-          <div class="empty-state">
-            No hay negocios.
-          </div>
+          <div class="empty-state">No hay negocios.</div>
         </td>
       </tr>
     `;
@@ -1221,7 +1251,6 @@ function openView(name) {
 
   $("pageEyebrow").textContent = viewTitles[name][0];
   $("pageTitle").textContent = viewTitles[name][1];
-
   $("sidebar").classList.remove("open");
 }
 
@@ -1248,9 +1277,7 @@ function field(name, label, type = "text", value = "", options = {}) {
         <option
           value="${safe(item.value)}"
           ${String(item.value) === String(value) ? "selected" : ""}
-        >
-          ${safe(item.label)}
-        </option>
+        >${safe(item.label)}</option>
       `)
       .join("");
 
@@ -1327,7 +1354,6 @@ function openModal(title, fields, onSave, submitText = "Guardar") {
 
     try {
       await onSave(values);
-
       $("modal").close();
 
       if (activeProject === "catalogos") {
@@ -1361,11 +1387,8 @@ function newProduct(product = null) {
       required: true,
       full: true
     }),
-
     field("codigo", "Código", "text", product?.codigo || ""),
-
     field("marca", "Marca", "text", product?.marca || ""),
-
     field(
       "categoria_id",
       "Categoría",
@@ -1378,42 +1401,30 @@ function newProduct(product = null) {
         ]
       }
     ),
-
     field("presentacion", "Presentación", "text", product?.presentacion || ""),
-
     field("unidad_medida", "Unidad de medida", "text", product?.unidad_medida || "pieza"),
-
     field("precio_compra", "Precio de compra", "number", product?.precio_compra ?? 0, {
       min: 0,
       step: "0.01"
     }),
-
     field("precio_venta", "Precio de venta", "number", product?.precio_venta ?? 0, {
       min: 0,
       step: "0.01"
     }),
-
     field("stock_minimo", "Stock mínimo", "number", product?.stock_minimo ?? 0, {
       min: 0,
       step: "0.01"
     }),
-
     field("codigo_barras", "Código de barras", "text", product?.codigo_barras || ""),
-
     field("descripcion", "Descripción", "textarea", product?.descripcion || "", {
       full: true
     }),
-
     field("observaciones", "Observaciones", "textarea", product?.observaciones || "", {
       full: true
     }),
-
     field("controlar_stock", "Controlar existencias", "checkbox", product?.controlar_stock ?? true),
-
     field("mostrar_disponibilidad", "Mostrar disponibilidad", "checkbox", product?.mostrar_disponibilidad ?? true),
-
     field("disponible", "Disponible", "checkbox", product?.disponible ?? true),
-
     field("activo", "Producto activo", "checkbox", product?.activo ?? true)
   ].join("");
 
@@ -1470,15 +1481,12 @@ function newCategory(category = null) {
       required: true,
       full: true
     }),
-
     field("descripcion", "Descripción", "textarea", category?.descripcion || "", {
       full: true
     }),
-
     field("orden", "Orden", "number", category?.orden ?? 0, {
       min: 0
     }),
-
     field("activo", "Categoría activa", "checkbox", category?.activo ?? true)
   ].join("");
 
@@ -1528,7 +1536,6 @@ function newMovement(product = null) {
       required: true,
       full: true
     }),
-
     field("tipo", "Tipo de movimiento", "select", "ingreso", {
       choices: [
         { value: "ingreso", label: "Ingreso" },
@@ -1536,15 +1543,12 @@ function newMovement(product = null) {
         { value: "ajuste", label: "Ajuste" }
       ]
     }),
-
     field("cantidad", "Cantidad", "number", 1, {
       min: 0.01,
       step: "0.01",
       required: true
     }),
-
     field("referencia", "Referencia", "text", ""),
-
     field("observaciones", "Observaciones", "textarea", "", {
       full: true
     })
@@ -1588,7 +1592,6 @@ function newUser() {
       required: true,
       full: true
     }),
-
     field("rol", "Rol", "select", "operador", {
       choices: [
         "administrador",
@@ -1600,9 +1603,7 @@ function newUser() {
         label: x
       }))
     }),
-
     field("cargo", "Cargo", "text", ""),
-
     permissionKeys.map(key =>
       field(
         key,
@@ -1653,15 +1654,12 @@ function newBusiness() {
       required: true,
       full: true
     }),
-
     field("slug", "Identificador (slug)", "text", "", {
       required: true
     }),
-
     field("tipo_negocio", "Tipo de negocio", "text", "comercio", {
       required: true
     }),
-
     field("propietario", "UUID del propietario", "text", "", {
       required: true,
       full: true
@@ -1706,7 +1704,6 @@ async function toggleMember(userId, active) {
   if (error) throw error;
 
   await refreshAll();
-
   notify("Estado del usuario actualizado.");
 }
 
@@ -1722,7 +1719,6 @@ async function selectBusiness(id) {
   if (!business) return;
 
   state.business = business;
-
   $("businessSelect").value = id;
 
   if (activeProject === "catalogos") {
@@ -1740,7 +1736,6 @@ async function selectBusiness(id) {
 
 async function startApp() {
   state.user = await bdUsuarioActual();
-
   if (!state.user) return false;
 
   state.isPlatformAdmin = await bdEsAdminPlataforma();
@@ -1780,10 +1775,8 @@ async function startApp() {
   $("appView").hidden = false;
 
   openView("dashboard");
-
   return true;
 }
-
 
 /* =========================================
    INICIO DE BARRIO CATÁLOGOS
@@ -1791,7 +1784,6 @@ async function startApp() {
 
 async function catalogStartApp() {
   state.user = await bdCatalogosUsuarioActual();
-
   if (!state.user) return false;
 
   state.isPlatformAdmin = false;
@@ -1834,7 +1826,6 @@ async function catalogStartApp() {
 
   if (!state.business) {
     state.products = [];
-
     renderAll();
     openView("dashboard");
 
@@ -1847,9 +1838,7 @@ async function catalogStartApp() {
   }
 
   await catalogRefreshAll();
-
   openView("dashboard");
-
   return true;
 }
 
@@ -1948,9 +1937,7 @@ $("modalCancel").addEventListener("click", () => {
 });
 
 $("productSearch").addEventListener("input", renderProducts);
-
 $("productStatus").addEventListener("change", renderProducts);
-
 $("movementSearch").addEventListener("input", renderMovements);
 
 /* =========================================
@@ -1966,7 +1953,6 @@ document.addEventListener("click", async event => {
   }
 
   const button = event.target.closest("[data-action]");
-
   if (!button) return;
 
   const action = button.dataset.action;
@@ -1982,9 +1968,7 @@ document.addEventListener("click", async event => {
     }
 
     if (action === "edit-product") {
-      const product = state.products.find(
-        p => p.id === id
-      );
+      const product = state.products.find(p => p.id === id);
 
       if (activeProject === "catalogos") {
         if (product) catalogNewProduct(product);
@@ -1994,9 +1978,7 @@ document.addEventListener("click", async event => {
     }
 
     if (action === "move-product") {
-      newMovement(
-        state.products.find(p => p.id === id)
-      );
+      newMovement(state.products.find(p => p.id === id));
     }
 
     if (action === "new-category") {
@@ -2004,9 +1986,7 @@ document.addEventListener("click", async event => {
     }
 
     if (action === "edit-category") {
-      newCategory(
-        state.categories.find(c => c.id === id)
-      );
+      newCategory(state.categories.find(c => c.id === id));
     }
 
     if (action === "new-movement") {
@@ -2044,6 +2024,25 @@ document.addEventListener("click", async event => {
   installProjectSelector();
 
   try {
+    if (BD_VALID_RECOVERY) {
+      const client = recoveryClient();
+
+      const { data, error } = await client.auth.getSession();
+
+      if (error) throw error;
+
+      if (data.session) {
+        showRecoveryUpdate();
+      } else {
+        returnToLogin();
+
+        $("loginMessage").textContent =
+          "El enlace de recuperación venció o no es válido. Solicita uno nuevo.";
+      }
+
+      return;
+    }
+
     if (activeProject === "catalogos") {
       const user = await bdCatalogosUsuarioActual();
 
@@ -2058,7 +2057,14 @@ document.addEventListener("click", async event => {
       }
     }
   } catch (error) {
-    showError("loginMessage", error);
+    if (BD_VALID_RECOVERY) {
+      returnToLogin();
+
+      $("loginMessage").textContent =
+        "No se pudo validar el enlace. Solicita uno nuevo.";
+    } else {
+      showError("loginMessage", error);
+    }
   }
 })();
 
