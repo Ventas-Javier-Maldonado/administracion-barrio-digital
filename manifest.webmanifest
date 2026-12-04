@@ -1,14 +1,14 @@
 
 {
   "id": "./",
-  "name": "Barrio Administración",
-  "short_name": "Barrio Admin",
-  "description": "Administración de inventarios de Barrio Digital",
+  "name": "Barrio Digital | Centro de Operaciones",
+  "short_name": "Barrio Digital",
+  "description": "Centro de operaciones de Barrio Digital",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f5f7fa",
-  "theme_color": "#172b4d",
+  "background_color": "#101820",
+  "theme_color": "#101820",
   "icons": [
     {
       "src": "./assets/icon-192.png",
