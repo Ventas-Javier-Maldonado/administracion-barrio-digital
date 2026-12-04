@@ -1,25 +1,92 @@
+
 <!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172b4d">
-  <meta name="description" content="Administración de inventarios de Barrio Digital">
-  <title>Barrio Administración | Barrio Invent</title>
+  <meta name="theme-color" content="#101820">
+  <meta name="description" content="Centro de operaciones de Barrio Digital">
+  <title>Barrio Digital | Centro de Operaciones</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 </head>
-<body>
-  <section id="loginView" class="login-screen">
+<body class="portal-body">
+
+  <main id="portalView" class="portal-shell">
+    <header class="portal-header">
+      <div class="portal-brand">
+        <div class="brand-mark">BD</div>
+        <div>
+          <p class="eyebrow">PLATAFORMA EMPRESARIAL</p>
+          <h1>Barrio Digital</h1>
+          <p class="muted">Centro de operaciones</p>
+        </div>
+      </div>
+      <div class="portal-status">
+        <span class="connection-dot"></span>
+        <span>Plataforma</span>
+      </div>
+    </header>
+
+    <section class="portal-intro">
+      <p class="eyebrow">PANEL PRINCIPAL</p>
+      <h2>¿A dónde deseas ingresar?</h2>
+      <p class="muted">Selecciona el sistema que necesitas administrar.</p>
+    </section>
+
+    <section class="portal-grid" aria-label="Sistemas de Barrio Digital">
+
+      <button class="portal-card portal-admin" type="button" data-system="administracion">
+        <span class="portal-card-label">01 / OPERACIÓN</span>
+        <span class="portal-card-mark">BD</span>
+        <strong>Barrio Administración</strong>
+        <span class="portal-description">Centro de control y operación de la plataforma.</span>
+        <span class="portal-enter">Entrar <span aria-hidden="true">→</span></span>
+      </button>
+
+      <button class="portal-card portal-catalogos" type="button" data-system="catalogos">
+        <span class="portal-card-label">02 / COMERCIAL</span>
+        <span class="portal-card-mark">BC</span>
+        <strong>Barrio Catálogos</strong>
+        <span class="portal-description">Productos, precios, promociones y catálogos.</span>
+        <span class="portal-enter">Entrar <span aria-hidden="true">→</span></span>
+      </button>
+
+      <button class="portal-card portal-inventario" type="button" data-system="inventario">
+        <span class="portal-card-label">03 / EXISTENCIAS</span>
+        <span class="portal-card-mark">BI</span>
+        <strong>Barrio Inventario</strong>
+        <span class="portal-description">Existencias, movimientos y control de usuarios.</span>
+        <span class="portal-enter">Entrar <span aria-hidden="true">→</span></span>
+      </button>
+
+      <button class="portal-card portal-expedientes" type="button" data-system="expedientes">
+        <span class="portal-card-label">04 / DOCUMENTACIÓN</span>
+        <span class="portal-card-mark">BE</span>
+        <strong>Barrio Expedientes</strong>
+        <span class="portal-description">Fichas de negocios, documentos, revisiones y diagnósticos.</span>
+        <span class="portal-enter">Entrar <span aria-hidden="true">→</span></span>
+      </button>
+
+    </section>
+
+    <footer class="portal-footer">
+      <span>BARRIO DIGITAL</span>
+      <span>Centro de operaciones</span>
+    </footer>
+  </main>
+
+  <section id="loginView" class="login-screen" hidden>
 
     <form id="loginForm" class="login-card">
+      <button id="returnPortalBtn" class="text-button" type="button">← Volver al centro de operaciones</button>
       <div class="brand-mark">BD</div>
       <p class="eyebrow">BARRIO DIGITAL</p>
       <h1>Barrio Administración</h1>
-      <p class="muted">Acceso seguro a Barrio Invent</p>
+      <p class="muted" id="loginSystemDescription">Acceso al sistema seleccionado</p>
 
       <label for="loginEmail">Correo electrónico</label>
       <input id="loginEmail" type="email" autocomplete="username" required>
@@ -43,21 +110,13 @@
       <div class="brand-mark">BD</div>
       <p class="eyebrow">RECUPERACIÓN DE ACCESO</p>
       <h1>Restablecer contraseña</h1>
-      <p class="muted">
-        Te enviaremos un enlace al correo registrado en el sistema seleccionado.
-      </p>
+      <p class="muted">Te enviaremos un enlace al correo registrado en el sistema seleccionado.</p>
 
       <label for="recoveryEmail">Correo electrónico</label>
       <input id="recoveryEmail" type="email" autocomplete="email" required>
 
-      <button class="btn btn-primary btn-wide" type="submit">
-        Enviar enlace
-      </button>
-
-      <button id="backToLoginBtn" class="text-button" type="button">
-        Volver al inicio de sesión
-      </button>
-
+      <button class="btn btn-primary btn-wide" type="submit">Enviar enlace</button>
+      <button id="backToLoginBtn" class="text-button" type="button">Volver al inicio de sesión</button>
       <p id="recoveryRequestMessage" class="form-message" role="alert"></p>
     </form>
 
@@ -65,35 +124,17 @@
       <div class="brand-mark">BD</div>
       <p class="eyebrow">SEGURIDAD DE LA CUENTA</p>
       <h1>Crear contraseña nueva</h1>
-      <p class="muted">
-        Escribe tu nueva contraseña para el sistema seleccionado.
-      </p>
+      <p class="muted">Escribe tu nueva contraseña para el sistema seleccionado.</p>
 
       <label for="newPassword">Nueva contraseña</label>
-      <input
-        id="newPassword"
-        type="password"
-        autocomplete="new-password"
-        minlength="8"
-        required
-      >
+      <input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>
 
       <label for="confirmNewPassword">Confirmar contraseña</label>
-      <input
-        id="confirmNewPassword"
-        type="password"
-        autocomplete="new-password"
-        minlength="8"
-        required
-      >
+      <input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="8" required>
 
-      <button class="btn btn-primary btn-wide" type="submit">
-        Guardar nueva contraseña
-      </button>
-
+      <button class="btn btn-primary btn-wide" type="submit">Guardar nueva contraseña</button>
       <p id="recoveryUpdateMessage" class="form-message" role="alert"></p>
     </form>
-
   </section>
 
   <div id="appView" class="app-shell" hidden>
@@ -156,46 +197,23 @@
         </div>
 
         <div class="stats-grid">
-          <article class="stat-card">
-            <span>Productos activos</span>
-            <strong id="statProducts">—</strong>
-            <small>Registros en catálogo</small>
-          </article>
-          <article class="stat-card">
-            <span>Unidades en existencia</span>
-            <strong id="statStock">—</strong>
-            <small>Stock acumulado</small>
-          </article>
-          <article class="stat-card">
-            <span>Por debajo del mínimo</span>
-            <strong id="statLow">—</strong>
-            <small>Requieren atención</small>
-          </article>
-          <article class="stat-card">
-            <span>Movimientos recientes</span>
-            <strong id="statMovements">—</strong>
-            <small>Historial disponible</small>
-          </article>
+          <article class="stat-card"><span>Productos activos</span><strong id="statProducts">—</strong><small>Registros en catálogo</small></article>
+          <article class="stat-card"><span>Unidades en existencia</span><strong id="statStock">—</strong><small>Stock acumulado</small></article>
+          <article class="stat-card"><span>Por debajo del mínimo</span><strong id="statLow">—</strong><small>Requieren atención</small></article>
+          <article class="stat-card"><span>Movimientos recientes</span><strong id="statMovements">—</strong><small>Historial disponible</small></article>
         </div>
 
         <div class="content-grid">
           <article class="panel">
             <div class="panel-heading">
-              <div>
-                <h3>Productos por revisar</h3>
-                <p class="muted">Existencias iguales o menores al mínimo</p>
-              </div>
+              <div><h3>Productos por revisar</h3><p class="muted">Existencias iguales o menores al mínimo</p></div>
               <button class="text-button" data-view="products">Ver productos</button>
             </div>
             <div id="lowStockList" class="simple-list"></div>
           </article>
-
           <article class="panel">
             <div class="panel-heading">
-              <div>
-                <h3>Últimos movimientos</h3>
-                <p class="muted">Actividad de inventario</p>
-              </div>
+              <div><h3>Últimos movimientos</h3><p class="muted">Actividad de inventario</p></div>
               <button class="text-button" data-view="movements">Ver historial</button>
             </div>
             <div id="recentMovements" class="simple-list"></div>
@@ -205,10 +223,7 @@
 
       <section id="view-products" class="view" hidden>
         <div class="section-toolbar">
-          <div>
-            <h2>Productos</h2>
-            <p class="muted">Catálogo y existencias del negocio seleccionado.</p>
-          </div>
+          <div><h2>Productos</h2><p class="muted">Catálogo y existencias del negocio seleccionado.</p></div>
           <button class="btn btn-primary" data-action="new-product">Agregar producto</button>
         </div>
         <div class="filter-row">
@@ -221,12 +236,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>Producto</th><th>Código</th><th>Categoría</th>
-                <th>Precio venta</th><th>Existencia</th><th>Estado</th><th></th>
-              </tr>
-            </thead>
+            <thead><tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Precio venta</th><th>Existencia</th><th>Estado</th><th></th></tr></thead>
             <tbody id="productsBody"></tbody>
           </table>
         </div>
@@ -234,10 +244,7 @@
 
       <section id="view-categories" class="view" hidden>
         <div class="section-toolbar">
-          <div>
-            <h2>Categorías</h2>
-            <p class="muted">Organiza los productos de este negocio.</p>
-          </div>
+          <div><h2>Categorías</h2><p class="muted">Organiza los productos de este negocio.</p></div>
           <button class="btn btn-primary" data-action="new-category">Nueva categoría</button>
         </div>
         <div id="categoriesList" class="category-grid"></div>
@@ -245,76 +252,45 @@
 
       <section id="view-movements" class="view" hidden>
         <div class="section-toolbar">
-          <div>
-            <h2>Movimientos</h2>
-            <p class="muted">Entradas, salidas y ajustes registrados.</p>
-          </div>
+          <div><h2>Movimientos</h2><p class="muted">Entradas, salidas y ajustes registrados.</p></div>
           <button class="btn btn-primary" data-action="new-movement">Registrar movimiento</button>
         </div>
-        <div class="filter-row">
-          <input id="movementSearch" class="search-input" type="search" placeholder="Buscar producto o referencia">
-        </div>
+        <div class="filter-row"><input id="movementSearch" class="search-input" type="search" placeholder="Buscar producto o referencia"></div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th>
-                <th>Existencia anterior</th><th>Existencia nueva</th><th>Referencia</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Existencia anterior</th><th>Existencia nueva</th><th>Referencia</th></tr></thead>
             <tbody id="movementsBody"></tbody>
           </table>
         </div>
       </section>
 
       <section id="view-activity" class="view" hidden>
-        <div class="section-toolbar">
-          <div>
-            <h2>Actividad</h2>
-            <p class="muted">Registro de acciones disponibles para tu cuenta.</p>
-          </div>
-        </div>
+        <div class="section-toolbar"><div><h2>Actividad</h2><p class="muted">Registro de acciones disponibles para tu cuenta.</p></div></div>
         <div id="activityList" class="activity-list"></div>
       </section>
 
       <section id="view-users" class="view" hidden>
         <div class="section-toolbar">
-          <div>
-            <h2>Usuarios y permisos</h2>
-            <p class="muted">Administra el acceso al negocio seleccionado.</p>
-          </div>
+          <div><h2>Usuarios y permisos</h2><p class="muted">Administra el acceso al negocio seleccionado.</p></div>
           <button class="btn btn-primary" data-action="new-user">Asignar usuario</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>Usuario ID</th><th>Rol</th><th>Cargo</th>
-                <th>Estado</th><th>Permisos</th><th></th>
-              </tr>
-            </thead>
+            <thead><tr><th>Usuario ID</th><th>Rol</th><th>Cargo</th><th>Estado</th><th>Permisos</th><th></th></tr></thead>
             <tbody id="usersBody"></tbody>
           </table>
         </div>
-        <p class="helper-note">
-          El esquema actual no expone correos de otros usuarios desde el navegador.
-          Por seguridad, la identificación se muestra mediante su UUID.
-        </p>
+        <p class="helper-note">El esquema actual no expone correos de otros usuarios desde el navegador. Por seguridad, la identificación se muestra mediante su UUID.</p>
       </section>
 
       <section id="view-businesses" class="view" hidden>
         <div class="section-toolbar">
-          <div>
-            <h2>Negocios</h2>
-            <p class="muted">Alta de negocios dentro de Barrio Invent.</p>
-          </div>
+          <div><h2>Negocios</h2><p class="muted">Alta de negocios dentro de Barrio Invent.</p></div>
           <button class="btn btn-primary" data-action="new-business">Crear negocio</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr><th>Negocio</th><th>Slug</th><th>Tipo</th><th>Estado</th><th></th></tr>
-            </thead>
+            <thead><tr><th>Negocio</th><th>Slug</th><th>Tipo</th><th>Estado</th><th></th></tr></thead>
             <tbody id="businessesBody"></tbody>
           </table>
         </div>
@@ -322,13 +298,42 @@
     </main>
   </div>
 
+  <section id="view-expedientes" class="expedientes-shell" hidden>
+    <header class="expedientes-header">
+      <div><p class="eyebrow">BARRIO DIGITAL</p><h1>Barrio Expedientes</h1><p class="muted">Documentación, mantenimiento y diagnóstico de negocios.</p></div>
+      <button id="expedientesReturnBtn" class="btn btn-quiet" type="button">Volver al centro</button>
+    </header>
+    <section class="expedientes-toolbar">
+      <input id="expedientesSearch" type="search" placeholder="Buscar negocio por nombre, ID o giro">
+      <div class="expedientes-stats">
+        <article class="stat-card"><span>Negocios registrados</span><strong id="expedientesCount">—</strong></article>
+        <article class="stat-card"><span>Revisiones pendientes</span><strong id="expedientesPending">—</strong></article>
+      </div>
+    </section>
+    <div id="expedientesBusinessList" class="expedientes-list">
+      <p class="empty-state">El módulo de expedientes requiere conectar su almacenamiento y registro de negocios.</p>
+    </div>
+    <section id="expedienteDetail" class="expediente-detail" hidden>
+      <button id="expedienteBackBtn" class="text-button" type="button">← Volver a los negocios</button>
+      <h2 id="expedienteBusinessName">Ficha del negocio</h2>
+      <p id="expedienteBusinessMeta" class="muted"></p>
+      <div class="expediente-tabs">
+        <button type="button" data-expediente-tab="datos">Datos</button>
+        <button type="button" data-expediente-tab="documentos">Documentos</button>
+        <button type="button" data-expediente-tab="sql">SQL y configuraciones</button>
+        <button type="button" data-expediente-tab="comprobaciones">Comprobaciones</button>
+        <button type="button" data-expediente-tab="historial">Historial</button>
+        <button type="button" data-expediente-tab="continuidad">Continuidad</button>
+        <button type="button" data-expediente-tab="diagnostico">Diagnóstico</button>
+      </div>
+      <div id="expedienteTabContent" class="panel"></div>
+    </section>
+  </section>
+
   <dialog id="modal" class="modal">
     <form id="modalForm" method="dialog">
       <div class="modal-heading">
-        <div>
-          <p class="eyebrow" id="modalEyebrow">BARRIO INVENT</p>
-          <h2 id="modalTitle">Formulario</h2>
-        </div>
+        <div><p class="eyebrow" id="modalEyebrow">BARRIO INVENT</p><h2 id="modalTitle">Formulario</h2></div>
         <button type="button" class="modal-close" id="modalClose" aria-label="Cerrar">×</button>
       </div>
       <div id="modalFields" class="modal-fields"></div>
