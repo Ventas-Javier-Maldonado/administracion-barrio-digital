@@ -1,6 +1,17 @@
-
 /* Barrio Administración | Conexiones independientes */
 "use strict";
+
+/* =========================================
+   IDENTIFICAR RECUPERACIÓN
+========================================= */
+
+const BD_RECOVERY_PROJECT =
+  new URLSearchParams(window.location.search).get("bd-recovery");
+
+const BD_VALID_RECOVERY =
+  ["invent", "catalogos"].includes(BD_RECOVERY_PROJECT)
+    ? BD_RECOVERY_PROJECT
+    : null;
 
 /* =========================================
    BARRIO INVENT
@@ -16,7 +27,7 @@ const bdSupabase = window.supabase.createClient(
     auth: {
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: true
+      detectSessionInUrl: BD_VALID_RECOVERY === "invent"
     }
   }
 );
@@ -35,7 +46,7 @@ const bdCatalogosSupabase = window.supabase.createClient(
     auth: {
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: false,
+      detectSessionInUrl: BD_VALID_RECOVERY === "catalogos",
       storageKey: "bd-catalogos-auth-v1"
     }
   }
