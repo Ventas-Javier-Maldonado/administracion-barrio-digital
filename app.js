@@ -47,7 +47,7 @@ const safe = value =>
 
 const initials = value =>
   String(value || "BD")
-    .split(/[let activeProject = BD_VALID_RECOVERY || "invent";s@._-]+/)
+    .split(/[\s@._-]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map(x => x[0].toUpperCase())
