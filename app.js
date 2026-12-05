@@ -47,7 +47,7 @@ const safe = value =>
 
 const initials = value =>
   String(value || "BD")
-    .split(/[\s@._-]+/)
+    .split(/[let activeProject = BD_VALID_RECOVERY || "invent";s@._-]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map(x => x[0].toUpperCase())
@@ -62,9 +62,8 @@ if (!["invent", "catalogos"].includes(activeProject)) {
   activeProject = "invent";
 }
 
-if (BD_VALID_RECOVERY) {
-  localStorage.setItem("bd-admin-project", BD_VALID_RECOVERY);
-}
+// La recuperación conserva el sistema indicado por el enlace; no se guarda
+// una selección permanente entre sesiones.
 
 /* =========================================
    MENSAJES Y CONSULTAS
@@ -108,35 +107,9 @@ async function queryOrThrow(query) {
 ========================================= */
 
 function installProjectSelector() {
-  if ($("projectSelector")) return;
-
-  const form = $("loginForm");
-  if (!form) return;
-
-  const wrapper = document.createElement("div");
-  wrapper.className = "field-full";
-  wrapper.style.marginBottom = "16px";
-
-  wrapper.innerHTML = `
-    <label for="projectSelector">
-      Sistema que deseas administrar
-    </label>
-    <select id="projectSelector" style="width:100%">
-      <option value="invent">Barrio Inventario</option>
-      <option value="catalogos">Barrio Catálogos</option>
-    </select>
-  `;
-
-  form.prepend(wrapper);
-  $("projectSelector").value = activeProject;
-
-  $("projectSelector").addEventListener("change", event => {
-    activeProject = event.target.value;
-
-    localStorage.setItem("bd-admin-project", activeProject);
-    $("loginMessage").textContent = "";
-  });
+  // El acceso a los sistemas se elige desde el portal principal.
 }
+
 
 /* =========================================
    RECUPERACIÓN DE CONTRASEÑA
@@ -2016,6 +1989,191 @@ document.addEventListener("click", async event => {
   }
 });
 
+
+/* =========================================
+   PORTAL PRINCIPAL BARRIO ADMINISTRACIÓN
+========================================= */
+
+function installMainPortal() {
+  if (document.getElementById("bdMainPortal")) return;
+
+  const style = document.createElement("style");
+  style.id = "bdMainPortalStyles";
+  style.textContent = `
+    #bdMainPortal {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      overflow-y: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 18px;
+      background: #f3f5f8;
+      color: #182230;
+      font-family: inherit;
+    }
+    #bdMainPortal .bd-portal-shell {
+      width: min(100%, 980px);
+      margin: auto;
+    }
+    #bdMainPortal .bd-portal-heading {
+      margin: 0 0 8px;
+      font-size: clamp(28px, 5vw, 42px);
+      line-height: 1.1;
+      letter-spacing: -1.2px;
+    }
+    #bdMainPortal .bd-portal-subtitle {
+      margin: 0 0 28px;
+      color: #647184;
+      font-size: 15px;
+    }
+    #bdMainPortal .bd-portal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    #bdMainPortal .bd-portal-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      min-height: 170px;
+      padding: 22px;
+      border: 1px solid #e0e5ec;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 8px 26px rgba(22, 34, 51, .05);
+      text-align: left;
+    }
+    #bdMainPortal .bd-portal-card h2 {
+      margin: 0 0 8px;
+      font-size: 19px;
+    }
+    #bdMainPortal .bd-portal-card p {
+      flex: 1;
+      margin: 0 0 18px;
+      color: #667386;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    #bdMainPortal .bd-portal-card button {
+      min-height: 42px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 9px;
+      background: #243b63;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #bdMainPortal .bd-portal-card button:disabled {
+      background: #d9dee6;
+      color: #596579;
+      cursor: not-allowed;
+    }
+    #bdMainPortal .bd-portal-notice {
+      margin-top: 18px;
+      color: #667386;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    #bdPortalMessage {
+      margin-top: 18px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #fff8ed;
+      color: #80591e;
+      font-size: 14px;
+    }
+    #bdReturnPortal {
+      margin: 0 0 16px;
+      padding: 8px 12px;
+      border: 1px solid #d8dee8;
+      border-radius: 8px;
+      background: #fff;
+      color: #243b63;
+      font: inherit;
+      cursor: pointer;
+    }
+    @media (max-width: 620px) {
+      #bdMainPortal .bd-portal-grid { grid-template-columns: 1fr; }
+      #bdMainPortal .bd-portal-card { min-height: 145px; }
+    }
+  `;
+  document.head.appendChild(style);
+
+  const portal = document.createElement("section");
+  portal.id = "bdMainPortal";
+  portal.innerHTML = `
+    <div class="bd-portal-shell">
+      <h1 class="bd-portal-heading">Barrio Administración</h1>
+      <p class="bd-portal-subtitle">Selecciona el sistema al que deseas ingresar.</p>
+      <div class="bd-portal-grid">
+        <article class="bd-portal-card">
+          <h2>Barrio Administración</h2>
+          <p>Acceso principal de administración de la plataforma.</p>
+          <button type="button" data-portal-action="admin">Entrar</button>
+        </article>
+        <article class="bd-portal-card">
+          <h2>Barrio Catálogos</h2>
+          <p>Administración de productos y catálogos de los negocios autorizados.</p>
+          <button type="button" data-portal-action="catalogos">Entrar a Catálogos</button>
+        </article>
+        <article class="bd-portal-card">
+          <h2>Barrio Inventario</h2>
+          <p>Control de existencias, movimientos, categorías y usuarios.</p>
+          <button type="button" data-portal-action="invent">Entrar a Inventario</button>
+        </article>
+        <article class="bd-portal-card">
+          <h2>Barrio Expedientes</h2>
+          <p>Área privada de documentos. Se habilitará cuando estén listos el almacenamiento seguro y sus permisos.</p>
+          <button type="button" disabled>Próximamente</button>
+        </article>
+      </div>
+      <div id="bdPortalMessage" hidden></div>
+      <p class="bd-portal-notice">Catálogos e Inventario conservan sus accesos y sesiones independientes. Expedientes permanece deshabilitado hasta contar con almacenamiento privado y políticas de seguridad.</p>
+    </div>
+  `;
+  document.body.appendChild(portal);
+
+  const loginView = $("loginView");
+  if (loginView) loginView.hidden = true;
+  const appView = $("appView");
+  if (appView) appView.hidden = true;
+
+  portal.addEventListener("click", event => {
+    const button = event.target.closest("[data-portal-action]");
+    if (!button) return;
+
+    const action = button.dataset.portalAction;
+    const message = $("bdPortalMessage");
+
+    if (action === "admin") {
+      message.textContent = "El panel de operaciones de administración central todavía está pendiente de integración. No se ha creado un tercer acceso ni una contraseña adicional.";
+      message.hidden = false;
+      return;
+    }
+
+    activeProject = action;
+    if (loginView) loginView.hidden = false;
+    portal.remove();
+
+    const returnButton = document.createElement("button");
+    returnButton.id = "bdReturnPortal";
+    returnButton.type = "button";
+    returnButton.textContent = "← Volver al portal";
+    const form = $("loginForm");
+    if (form && !document.getElementById("bdReturnPortal")) {
+      form.parentNode.insertBefore(returnButton, form);
+    }
+    returnButton.addEventListener("click", () => {
+      location.reload();
+    });
+    $("loginMessage").textContent = "";
+  });
+}
+
 /* =========================================
    INICIALIZACIÓN
 ========================================= */
@@ -2024,6 +2182,11 @@ document.addEventListener("click", async event => {
   installProjectSelector();
 
   try {
+    if (!BD_VALID_RECOVERY) {
+      installMainPortal();
+      return;
+    }
+
     if (BD_VALID_RECOVERY) {
       const client = recoveryClient();
 
