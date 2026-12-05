@@ -1,7 +1,7 @@
 
 "use strict";
 
-const CACHE_NAME = "barrio-administracion-v2";
+const CACHE_NAME = "barrio-administracion-v3";
 
 const CORE = [
   "./",
@@ -16,52 +16,76 @@ const CORE = [
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(CORE))
-      .then(() => self.skipWaiting())
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+
+      for (const resource of CORE) {
+        try {
+          await cache.add(resource);
+        } catch (error) {
+          console.error("No se pudo guardar en caché:", resource, error);
+        }
+      }
+
+      await self.skipWaiting();
+    })()
   );
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+
+      await Promise.all(
         keys
           .filter(key =>
             key.startsWith("barrio-administracion-") &&
             key !== CACHE_NAME
           )
           .map(key => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
+      );
+
+      await self.clients.claim();
+    })()
   );
 });
 
 self.addEventListener("fetch", event => {
-  if (event.request.method !== "GET") return;
+  const request = event.request;
 
-  const url = new URL(event.request.url);
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
 
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        if (response && response.ok) {
-          const copy = response.clone();
+    (async () => {
+      try {
+        const response = await fetch(request);
 
-          caches.open(CACHE_NAME).then(cache =>
-            cache.put(event.request, copy)
-          );
+        if (response && response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(request, response.clone()).catch(console.error);
         }
 
         return response;
-      })
-      .catch(() =>
-        caches.match(event.request)
-          .then(cached =>
-            cached || caches.match("./index.html")
-          )
-      )
+      } catch (error) {
+        const cached = await caches.match(request);
+
+        if (cached) return cached;
+
+        if (request.mode === "navigate") {
+          const home = await caches.match("./index.html");
+          if (home) return home;
+        }
+
+        return new Response("Sin conexión. Revisa tu conexión a internet.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
+      }
+    })()
   );
 });
