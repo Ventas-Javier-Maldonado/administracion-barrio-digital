@@ -104,10 +104,9 @@ function requireBusiness() {
 }
 
 function requirePermission(permission) {
-  if (
-    !state.isPlatformAdmin &&
-    state.permissions[permission] !== true
-  ) {
+  if (state.isPlatformAdmin) return;
+
+  if (state.permissions[permission] !== true) {
     throw new Error("No tienes permiso para realizar esta acción.");
   }
 }
@@ -268,11 +267,13 @@ $("recoveryUpdateForm")?.addEventListener("submit", async event => {
 
 async function loadBusinesses() {
   state.businesses = [];
+  state.business = null;
 
   /*
     La consulta directa a bd_negocios no se ejecuta aquí:
     el esquema de seguridad tiene bloqueado el CRUD directo.
     La lista debe llegar mediante una función RPC autorizada.
+    No se inventa el nombre ni los argumentos de esa función.
   */
 
   const select = $("businessSelect");
@@ -281,8 +282,6 @@ async function loadBusinesses() {
     select.innerHTML =
       "<option value=''>Negocios disponibles mediante autorización</option>";
   }
-
-  state.business = null;
 }
 
 function renderBusinesses() {
@@ -325,6 +324,9 @@ async function loadPermissions() {
 
   if (state.isPlatformAdmin) {
     state.permissions = {
+      "empleados.ver": true,
+      "empleados.editar": true,
+      "empleados.asignar_roles": true,
       ver_inventario: true,
       gestionar_productos: true,
       registrar_movimientos: true,
@@ -334,15 +336,12 @@ async function loadPermissions() {
     };
   } else {
     const keys = [
-      "ver_inventario",
-      "gestionar_productos",
-      "registrar_movimientos",
-      "ver_historial",
-      "gestionar_usuarios",
-      "gestionar_configuracion"
+      "empleados.ver",
+      "empleados.editar",
+      "empleados.asignar_roles"
     ];
 
-    const values = await Promise.all(
+    const results = await Promise.all(
       keys.map(async key => {
         try {
           return await bdUsuarioTienePermiso(
@@ -350,7 +349,7 @@ async function loadPermissions() {
             key
           );
         } catch (error) {
-          console.error(`Permiso ${key}:`, error);
+          console.error(`Error consultando ${key}:`, error);
           return false;
         }
       })
@@ -359,10 +358,29 @@ async function loadPermissions() {
     state.permissions = Object.fromEntries(
       keys.map((key, index) => [
         key,
-        values[index] === true
+        results[index] === true
       ])
     );
+
+    /*
+      Las claves reales de inventario, productos, movimientos,
+      historial y configuración aún no están confirmadas en el
+      diagnóstico recibido. Se mantienen deshabilitadas para no
+      conceder permisos con nombres supuestos.
+    */
+    state.permissions.ver_inventario = false;
+    state.permissions.gestionar_productos = false;
+    state.permissions.registrar_movimientos = false;
+    state.permissions.ver_historial = false;
+    state.permissions.gestionar_configuracion = false;
+    state.permissions.gestionar_usuarios =
+      state.permissions["empleados.ver"] === true;
   }
+
+  const canSeeEmployees =
+    state.permissions["empleados.ver"] === true ||
+    state.permissions["empleados.editar"] === true ||
+    state.permissions["empleados.asignar_roles"] === true;
 
   const setHidden = (selector, hidden) => {
     document.querySelectorAll(selector).forEach(el => {
@@ -396,10 +414,7 @@ async function loadPermissions() {
     !state.permissions.ver_historial
   );
 
-  setHidden(
-    '[data-view="users"]',
-    !state.permissions.gestionar_usuarios
-  );
+  setHidden('[data-view="users"]', !canSeeEmployees);
 
   setHidden(
     '[data-action="new-product"]',
@@ -414,6 +429,11 @@ async function loadPermissions() {
   setHidden(
     '[data-action="new-movement"]',
     !state.permissions.registrar_movimientos
+  );
+
+  setHidden(
+    '[data-action="new-user"]',
+    !state.permissions["empleados.asignar_roles"]
   );
 }
 
@@ -436,7 +456,7 @@ async function loadProducts() {
   /*
     No se consulta bd_productos directamente porque el CRUD
     directo está bloqueado por la configuración de seguridad.
-    No se sustituye por una tabla antigua ni se omite RLS.
+    Falta confirmar una RPC autorizada para listar productos.
   */
 }
 
@@ -451,6 +471,8 @@ async function loadCategories() {
   ) {
     return;
   }
+
+  /* Falta confirmar una RPC autorizada para listar categorías. */
 }
 
 async function loadMovements() {
@@ -462,6 +484,8 @@ async function loadMovements() {
   ) {
     return;
   }
+
+  /* Falta confirmar una RPC autorizada para listar movimientos. */
 }
 
 async function loadActivities() {
@@ -473,15 +497,19 @@ async function loadActivities() {
   ) {
     return;
   }
+
+  /* Falta confirmar una RPC autorizada para consultar actividad. */
 }
 
 async function loadMembers() {
   state.members = [];
 
-  if (
-    !state.business?.id ||
-    !state.permissions.gestionar_usuarios
-  ) {
+  const canListEmployees =
+    state.permissions["empleados.ver"] === true ||
+    state.permissions["empleados.editar"] === true ||
+    state.permissions["empleados.asignar_roles"] === true;
+
+  if (!state.business?.id || !canListEmployees) {
     return;
   }
 
@@ -939,7 +967,7 @@ function renderMembers() {
         <td>${safe(m.estado_membresia || "—")}</td>
         <td>
           ${
-            state.permissions.gestionar_usuarios
+            state.permissions["empleados.editar"]
               ? `
                 <button
                   class="small-action"
@@ -948,7 +976,7 @@ function renderMembers() {
                   data-state="${safe(m.estado_personal)}"
                 >Cambiar estado</button>
               `
-              : ""
+              : "Solo lectura"
           }
         </td>
       </tr>
@@ -1011,7 +1039,9 @@ function openView(name) {
       "ver_historial"
     ],
     users: [
-      "gestionar_usuarios"
+      "empleados.ver",
+      "empleados.editar",
+      "empleados.asignar_roles"
     ],
     businesses: []
   };
@@ -1213,7 +1243,7 @@ function newProduct() {
     "Nuevo producto",
     fields,
     async () => {
-      unavailableOperation("crear producto");
+      unavailableOperation("crear producto: falta confirmar la RPC autorizada");
     }
   );
 }
@@ -1260,7 +1290,7 @@ function editProduct(product) {
     "Editar producto",
     fields,
     async () => {
-      unavailableOperation("editar producto");
+      unavailableOperation("editar producto: falta confirmar la RPC autorizada");
     }
   );
 }
@@ -1290,7 +1320,9 @@ function newCategory(category = null) {
     fields,
     async () => {
       unavailableOperation(
-        category ? "editar categoría" : "crear categoría"
+        category
+          ? "editar categoría: falta confirmar la RPC autorizada"
+          : "crear categoría: falta confirmar la RPC autorizada"
       );
     }
   );
@@ -1336,7 +1368,9 @@ function newMovement(product = null) {
     "Registrar movimiento",
     fields,
     async () => {
-      unavailableOperation("registrar movimiento de inventario");
+      unavailableOperation(
+        "registrar movimiento de inventario: falta confirmar la RPC autorizada"
+      );
     },
     "Registrar"
   );
@@ -1347,62 +1381,19 @@ function newMovement(product = null) {
 ========================================= */
 
 function newUser() {
-  requirePermission("gestionar_usuarios");
+  requirePermission("empleados.asignar_roles");
 
-  const fields = [
-    field("usuario_id", "UUID del usuario existente", "text", "", {
-      required: true,
-      full: true
-    }),
-    field("codigo_personal", "Código personal", "text", ""),
-    field("puesto", "Puesto", "text", ""),
-    field("rol_id", "UUID del rol", "text", "", {
-      required: true,
-      full: true
-    })
-  ].join("");
-
-  openModal(
-    "Asignar empleado",
-    fields,
-    async values => {
-      const { error } = await bdSupabase.rpc(
-        "bd_crear_empleado",
-        {
-          p_negocio_id: requireBusiness(),
-          p_usuario_id: values.usuario_id.trim(),
-          p_codigo_personal: values.codigo_personal || null,
-          p_puesto: values.puesto || null,
-          p_rol_id: values.rol_id.trim()
-        }
-      );
-
-      if (error) throw error;
-    },
-    "Asignar"
+  unavailableOperation(
+    "asignar empleado: falta confirmar la función RPC y sus argumentos"
   );
 }
 
 async function toggleMember(userId, currentState) {
-  requirePermission("gestionar_usuarios");
+  requirePermission("empleados.editar");
 
-  const nextState = currentState === "activo"
-    ? "inactivo"
-    : "activo";
-
-  const { error } = await bdSupabase.rpc(
-    "bd_cambiar_estado_empleado",
-    {
-      p_negocio_id: requireBusiness(),
-      p_usuario_id: userId,
-      p_estado: nextState
-    }
+  unavailableOperation(
+    "cambiar estado del empleado: falta confirmar la función RPC y sus argumentos"
   );
-
-  if (error) throw error;
-
-  await refreshAll();
-  notify("Estado del empleado actualizado.");
 }
 
 /* =========================================
@@ -1415,7 +1406,9 @@ function newBusiness() {
     return;
   }
 
-  unavailableOperation("crear negocio");
+  unavailableOperation(
+    "crear negocio: falta confirmar la función RPC autorizada"
+  );
 }
 
 /* =========================================
