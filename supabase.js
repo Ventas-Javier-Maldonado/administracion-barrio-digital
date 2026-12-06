@@ -1,151 +1,126 @@
-/* Barrio Administración | Conexiones independientes */
+
+/* =========================================
+   BARRIO DIGITAL
+   CONEXIÓN ÚNICA
+   CATALOGOS INVENTARIO BARRIO
+========================================= */
+
 "use strict";
 
 /* =========================================
-   IDENTIFICAR RECUPERACIÓN
+   DATOS DEL PROYECTO
 ========================================= */
 
-const BD_RECOVERY_PROJECT =
-  new URLSearchParams(window.location.search).get("bd-recovery");
+const BD_SUPABASE_URL =
+  "https://ujcdbtxsdqzteterqgzx.supabase.co";
 
-const BD_VALID_RECOVERY =
-  ["invent", "catalogos"].includes(BD_RECOVERY_PROJECT)
-    ? BD_RECOVERY_PROJECT
-    : null;
+const BD_SUPABASE_KEY =
+  "sb_publishable_EaTIwSrBCov2hLpj-7uCGA_qD-6tu82";
 
 /* =========================================
-   BARRIO INVENT
+   CLIENTE ÚNICO SUPABASE
 ========================================= */
-
-const BD_INVENT_URL = "https://xfckcrnwexbvdzajbxdt.supabase.co";
-const BD_INVENT_KEY = "sb_publishable__EfZUx64lOuSVTHCg3yM_w_w2wvGfdz";
 
 const bdSupabase = window.supabase.createClient(
-  BD_INVENT_URL,
-  BD_INVENT_KEY,
+  BD_SUPABASE_URL,
+  BD_SUPABASE_KEY,
   {
     auth: {
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: BD_VALID_RECOVERY === "invent"
+      detectSessionInUrl: true,
+      storageKey: "barrio-digital-auth-v1"
     }
   }
 );
 
 /* =========================================
-   BARRIO CATÁLOGOS
+   COMPATIBILIDAD CON APP.JS
+   AMBOS NOMBRES USAN EL MISMO CLIENTE
 ========================================= */
 
-const BD_CATALOGOS_URL = "https://epxbvaeantfeduhkolal.supabase.co";
-const BD_CATALOGOS_KEY = "sb_publishable_jVso9pjnYOF-X6nBHDNEZg_IOurDgJ7";
+const bdCatalogosSupabase = bdSupabase;
 
-const bdCatalogosSupabase = window.supabase.createClient(
-  BD_CATALOGOS_URL,
-  BD_CATALOGOS_KEY,
-  {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: BD_VALID_RECOVERY === "catalogos",
-      storageKey: "bd-catalogos-auth-v1"
-    }
-  }
-);
+window.bdSupabase = bdSupabase;
+window.bdCatalogosSupabase = bdCatalogosSupabase;
 
 /* =========================================
-   AUTENTICACIÓN BARRIO INVENT
+   AUTENTICACIÓN
 ========================================= */
 
 async function bdUsuarioActual() {
-  const { data, error } = await bdSupabase.auth.getUser();
+  const { data, error } =
+    await bdSupabase.auth.getUser();
+
   if (error) throw error;
+
   return data.user;
 }
 
 async function bdIniciarSesion(correo, contrasena) {
-  const { data, error } = await bdSupabase.auth.signInWithPassword({
-    email: correo.trim(),
-    password: contrasena
-  });
+  const { data, error } =
+    await bdSupabase.auth.signInWithPassword({
+      email: correo.trim(),
+      password: contrasena
+    });
 
   if (error) throw error;
+
   return data.user;
 }
 
 async function bdCerrarSesion() {
-  const { error } = await bdSupabase.auth.signOut();
+  const { error } =
+    await bdSupabase.auth.signOut();
+
   if (error) throw error;
 }
 
 /* =========================================
-   AUTENTICACIÓN BARRIO CATÁLOGOS
+   COMPATIBILIDAD DE AUTENTICACIÓN
+   CATÁLOGOS
 ========================================= */
 
 async function bdCatalogosUsuarioActual() {
-  const { data, error } = await bdCatalogosSupabase.auth.getUser();
-  if (error) throw error;
-  return data.user;
+  return await bdUsuarioActual();
 }
 
-async function bdCatalogosIniciarSesion(correo, contrasena) {
-  const { data, error } = await bdCatalogosSupabase.auth.signInWithPassword({
-    email: correo.trim(),
-    password: contrasena
-  });
-
-  if (error) throw error;
-  return data.user;
+async function bdCatalogosIniciarSesion(
+  correo,
+  contrasena
+) {
+  return await bdIniciarSesion(
+    correo,
+    contrasena
+  );
 }
 
 async function bdCatalogosCerrarSesion() {
-  const { error } = await bdCatalogosSupabase.auth.signOut();
-  if (error) throw error;
+  return await bdCerrarSesion();
 }
 
 /* =========================================
-   PERMISOS BARRIO INVENT
+   PERMISOS DEL PROYECTO UNIFICADO
 ========================================= */
 
-async function bdEsAdminPlataforma() {
-  const { data, error } = await bdSupabase.rpc(
-    "bdinv_es_admin_plataforma"
-  );
+async function bdUsuarioTienePermiso(
+  negocioId,
+  permiso
+) {
+  if (!negocioId || !permiso) {
+    return false;
+  }
+
+  const { data, error } =
+    await bdSupabase.rpc(
+      "bd_usuario_tiene_permiso",
+      {
+        p_negocio_id: negocioId,
+        p_permiso: permiso
+      }
+    );
 
   if (error) throw error;
+
   return data === true;
-}
-
-async function bdPuede(negocioId, permiso) {
-  const { data, error } = await bdSupabase.rpc(
-    "bdinv_puede",
-    {
-      p_negocio_id: negocioId,
-      p_permiso: permiso
-    }
-  );
-
-  if (error) throw error;
-  return data === true;
-}
-
-/* =========================================
-   MOVIMIENTOS BARRIO INVENT
-========================================= */
-
-async function bdRegistrarMovimiento(datos) {
-  const { data, error } = await bdSupabase.rpc(
-    "bdinv_registrar_movimiento",
-    {
-      p_negocio_id: datos.negocio_id,
-      p_producto_id: datos.producto_id,
-      p_tipo: datos.tipo,
-      p_cantidad: Number(datos.cantidad),
-      p_observaciones: datos.observaciones || null,
-      p_origen: datos.origen || "administracion",
-      p_referencia: datos.referencia || null
-    }
-  );
-
-  if (error) throw error;
-  return data;
 }
