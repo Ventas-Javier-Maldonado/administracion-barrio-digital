@@ -1003,7 +1003,7 @@ const viewTitles = {
   businesses: ["PLATAFORMA", "Negocios"]
 };
 
-function openView(name) {
+function openView(name, options = {}) {
   if (!viewTitles[name]) return;
 
   const permissionByView = {
@@ -1032,6 +1032,20 @@ function openView(name) {
     return;
   }
 
+  if (!options.fromHistory) {
+    const historyState = {
+      ...(window.history.state || {}),
+      bdApp: true,
+      bdView: name
+    };
+
+    if (options.replaceHistory || !window.history.state?.bdApp) {
+      window.history.replaceState(historyState, "", window.location.href);
+    } else if (state.currentView !== name) {
+      window.history.pushState(historyState, "", window.location.href);
+    }
+  }
+
   state.currentView = name;
 
   document.querySelectorAll(".view").forEach(el => {
@@ -1053,7 +1067,10 @@ function openView(name) {
     $("pageTitle").textContent = viewTitles[name][1];
   }
 
-  $("sidebar")?.classList.remove("open");
+  const backButton = $("appBackBtn");
+  if (backButton) backButton.hidden = name === "dashboard";
+
+  closeSidebarMenu();
 }
 
 /* =========================================
@@ -1489,7 +1506,7 @@ async function selectBusiness(id) {
   }
 
   await refreshAll();
-  openView("dashboard");
+  openView("dashboard", { replaceHistory: true });
 }
 
 /* =========================================
@@ -1528,6 +1545,7 @@ async function startApp() {
   $("appView").hidden = false;
 
   if (!state.business) {
+    openView("dashboard", { replaceHistory: true });
     state.products = [];
     state.categories = [];
     state.movements = [];
@@ -1546,7 +1564,7 @@ async function startApp() {
   }
 
   await refreshAll();
-  openView("dashboard");
+  openView("dashboard", { replaceHistory: true });
 
   return true;
 }
@@ -1621,9 +1639,90 @@ $("businessSelect")?.addEventListener("change", event => {
     .catch(error => notify(error.message, true));
 });
 
-$("menuToggle")?.addEventListener("click", () => {
-  $("sidebar")?.classList.toggle("open");
-});
+/* Menú lateral desplegable en computadora y celular. */
+function closeSidebarMenu() {
+  $("sidebar")?.classList.remove("open");
+  $("sidebarBackdrop")?.classList.remove("visible");
+  document.body.classList.remove("sidebar-menu-open");
+  $("menuToggle")?.setAttribute("aria-expanded", "false");
+}
+
+function openSidebarMenu() {
+  $("sidebar")?.classList.add("open");
+  $("sidebarBackdrop")?.classList.add("visible");
+  document.body.classList.add("sidebar-menu-open");
+  $("menuToggle")?.setAttribute("aria-expanded", "true");
+}
+
+function installSidebarMenu() {
+  const sidebar = $("sidebar");
+  const toggle = $("menuToggle");
+  if (!sidebar || !toggle) return;
+
+  toggle.setAttribute("aria-controls", "sidebar");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-label", "Abrir menú");
+
+  let backdrop = $("sidebarBackdrop");
+  if (!backdrop) {
+    backdrop = document.createElement("button");
+    backdrop.type = "button";
+    backdrop.id = "sidebarBackdrop";
+    backdrop.className = "sidebar-backdrop";
+    backdrop.setAttribute("aria-label", "Cerrar menú");
+    sidebar.parentNode.insertBefore(backdrop, sidebar);
+  }
+  backdrop.addEventListener("click", closeSidebarMenu);
+
+  if (!$("sidebarClose")) {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.id = "sidebarClose";
+    close.className = "sidebar-close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Cerrar menú");
+    close.addEventListener("click", closeSidebarMenu);
+    sidebar.appendChild(close);
+  }
+
+  if (!$("appBackBtn")) {
+    const back = document.createElement("button");
+    back.type = "button";
+    back.id = "appBackBtn";
+    back.className = "app-back-button";
+    back.textContent = "← Regresar";
+    back.hidden = true;
+    back.addEventListener("click", () => {
+      if (state.currentView !== "dashboard" && window.history.state?.bdApp) {
+        window.history.back();
+      } else {
+        openView("dashboard");
+      }
+    });
+    toggle.insertAdjacentElement("afterend", back);
+  }
+
+  toggle.addEventListener("click", () => {
+    if (sidebar.classList.contains("open")) closeSidebarMenu();
+    else openSidebarMenu();
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeSidebarMenu();
+  });
+
+  window.addEventListener("popstate", event => {
+    if (!$("appView") || $("appView").hidden) return;
+    const target = event.state?.bdApp && viewTitles[event.state.bdView]
+      ? event.state.bdView
+      : "dashboard";
+    openView(target, { fromHistory: true });
+  });
+
+  closeSidebarMenu();
+}
+
+installSidebarMenu();
 
 $("modalClose")?.addEventListener("click", () => {
   $("modal")?.close();
