@@ -66,9 +66,7 @@ function notify(message, isError = false) {
 
   el.textContent = message;
   el.hidden = false;
-  el.style.borderColor = isError ? "#efc6c8" : "#f1d6a9";
-  el.style.background = isError ? "#fff0f0" : "#fff8ed";
-  el.style.color = isError ? "#a43d44" : "#95631d";
+  el.classList.toggle("notice-error", isError);
 
   window.clearTimeout(notify.timer);
 
@@ -1812,24 +1810,45 @@ document.addEventListener("click", async event => {
    PORTAL PRINCIPAL
 ========================================= */
 
-function showMainPortal() {
-  if ($("portalView")) {
-    $("portalView").hidden = false;
+function showMainPortal(options = {}) {
+  if (!options.fromHistory) {
+    const portalState = {
+      ...(window.history.state || {}),
+      bdPortal: true,
+      bdModule: "portal"
+    };
+
+    if (options.replaceHistory) {
+      window.history.replaceState(portalState, "", window.location.href);
+    } else if (window.history.state?.bdPortal) {
+      window.history.pushState(portalState, "", window.location.href);
+    }
   }
 
-  if ($("loginView")) {
-    $("loginView").hidden = true;
-  }
-
-  if ($("appView")) {
-    $("appView").hidden = true;
-  }
+  if ($("portalView")) $("portalView").hidden = false;
+  if ($("loginView")) $("loginView").hidden = true;
+  if ($("appView")) $("appView").hidden = true;
+  if ($("view-expedientes")) $("view-expedientes").hidden = true;
 
   const returnButton = $("returnPortalBtn");
+  if (returnButton) returnButton.hidden = true;
+}
 
-  if (returnButton) {
-    returnButton.hidden = true;
+function showExpedientes(options = {}) {
+  if (!options.fromHistory) {
+    window.history.pushState({
+      ...(window.history.state || {}),
+      bdPortal: true,
+      bdModule: "expedientes"
+    }, "", window.location.href);
   }
+
+  if ($("portalView")) $("portalView").hidden = true;
+  if ($("loginView")) $("loginView").hidden = true;
+  if ($("appView")) $("appView").hidden = true;
+  if ($("view-expedientes")) $("view-expedientes").hidden = false;
+  if ($("expedienteDetail")) $("expedienteDetail").hidden = true;
+  if ($("expedientesBusinessList")) $("expedientesBusinessList").hidden = false;
 }
 
 function showProjectLogin() {
@@ -1907,9 +1926,7 @@ function installMainPortal() {
       }
 
       if (system === "expedientes") {
-        notify(
-          "Expedientes estará disponible cuando se integre su almacenamiento privado y sus permisos."
-        );
+        showExpedientes();
       }
     });
   }
@@ -1924,7 +1941,66 @@ function installMainPortal() {
     });
   }
 
-  showMainPortal();
+  const expedienteReturn = $("expedientesReturnBtn");
+  if (expedienteReturn && !expedienteReturn.dataset.bound) {
+    expedienteReturn.dataset.bound = "true";
+    expedienteReturn.addEventListener("click", () => {
+      if (window.history.state?.bdPortal && window.history.state?.bdModule === "expedientes") {
+        window.history.back();
+      } else {
+        showMainPortal();
+      }
+    });
+  }
+
+  const expedienteBack = $("expedienteBackBtn");
+  if (expedienteBack && !expedienteBack.dataset.bound) {
+    expedienteBack.dataset.bound = "true";
+    expedienteBack.addEventListener("click", () => {
+      $("expedienteDetail").hidden = true;
+      $("expedientesBusinessList").hidden = false;
+    });
+  }
+
+  document.querySelectorAll("[data-expediente-tab]").forEach(tab => {
+    if (tab.dataset.bound) return;
+    tab.dataset.bound = "true";
+    tab.addEventListener("click", () => {
+      document.querySelectorAll("[data-expediente-tab]").forEach(item => {
+        const active = item === tab;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-selected", String(active));
+      });
+      const labels = {
+        datos: "Datos del negocio",
+        documentos: "Documentos",
+        sql: "SQL y configuraciones",
+        comprobaciones: "Comprobaciones",
+        historial: "Historial",
+        continuidad: "Continuidad del proyecto",
+        diagnostico: "Diagnóstico"
+      };
+      $("expedienteTabContent").innerHTML =
+        `<p class="empty-state">La sección <strong>${safe(labels[tab.dataset.expedienteTab] || "Expediente")}</strong> está diseñada. Su información se conectará después de validar las consultas y permisos correspondientes.</p>`;
+    });
+  });
+
+  window.addEventListener("popstate", event => {
+    if (!( $("view-expedientes") )) return;
+    if (event.state?.bdPortal && event.state?.bdModule === "expedientes") {
+      showExpedientes({ fromHistory: true });
+    } else if (event.state?.bdPortal && event.state?.bdModule === "portal") {
+      showMainPortal({ fromHistory: true });
+    }
+  });
+
+  window.history.replaceState({
+    ...(window.history.state || {}),
+    bdPortal: true,
+    bdModule: "portal"
+  }, "", window.location.href);
+
+  showMainPortal({ fromHistory: true });
 }
 
 /* =========================================
