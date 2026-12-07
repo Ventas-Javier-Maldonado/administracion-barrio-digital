@@ -1520,7 +1520,7 @@ async function startApp() {
   if (masterError) throw masterError;
   if (isMaster === true) {
     state.isPlatformAdmin = true;
-    await bdIniciarFlujoMaestro();
+    showMainPortal({ replaceHistory: true });
     return true;
   }
 
@@ -2100,12 +2100,9 @@ async function restoreSession() {
 
   if (error) throw error;
 
-  if (!data.session) {
-    showMainPortal();
-    return;
-  }
-
-  await startApp();
+  // Una sesión existente no debe abrir módulos automáticamente.
+  // El usuario siempre llega primero al portal y elige qué sistema abrir.
+  showMainPortal({ replaceHistory: true });
 }
 
 /* =========================================
@@ -2230,15 +2227,28 @@ async function bdIniciarAccesoMaestro() {
   if (masterError) throw masterError;
   if (isMaster !== true) {
     notify("Esta sección requiere la cuenta maestra autorizada.", true);
-    showMainPortal();
+    showMainPortal({ replaceHistory: true });
     return;
   }
+
+  // Registrar el paso de verificación para que Atrás vuelva al portal.
+  if (!(window.history.state?.bdPortal && window.history.state?.bdModule === "admin")) {
+    window.history.pushState({
+      ...(window.history.state || {}),
+      bdPortal: true,
+      bdModule: "admin"
+    }, "", window.location.href);
+  }
+
   await bdIniciarFlujoMaestro();
 }
 
 async function bdIniciarFlujoMaestro() {
   const root = bdMasterRoot();
-  root.innerHTML = `<section style="max-width:760px;margin:5vh auto;background:white;padding:28px;border-radius:18px;box-shadow:0 8px 32px #15223818"><h1>Seguridad de administración central</h1><p>Verificación de identidad con autenticación de dos factores (TOTP).</p><div id="bdMasterMessage" role="status">Comprobando autenticación…</div><div id="bdMasterContent"></div><button id="bdMasterLogout" type="button" style="margin-top:20px">Cerrar sesión</button></section>`;
+  root.innerHTML = `<section style="max-width:760px;margin:5vh auto;background:white;padding:28px;border-radius:18px;box-shadow:0 8px 32px #15223818"><h1>Seguridad de administración central</h1><p>Verificación de identidad con autenticación de dos factores (TOTP).</p><div id="bdMasterMessage" role="status">Comprobando autenticación…</div><div id="bdMasterContent"></div><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px"><button id="bdMasterBackPortal" type="button">Regresar al portal</button><button id="bdMasterLogout" type="button">Cerrar sesión</button></div></section>`;
+  $("bdMasterBackPortal").addEventListener("click", () => {
+    showMainPortal({ replaceHistory: true });
+  });
   $("bdMasterLogout").addEventListener("click", async () => { await bdCerrarSesion(); location.reload(); });
   try {
     const { data: factors, error } = await bdSupabase.auth.mfa.listFactors();
