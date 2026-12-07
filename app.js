@@ -2090,12 +2090,25 @@ function installMainPortal() {
    RESTAURACIÓN DE SESIÓN
 ========================================= */
 
+
 async function restoreSession() {
   const { data, error } = await bdSupabase.auth.getSession();
 
   if (error) throw error;
 
   if (!data.session) {
+    showMainPortal();
+    return;
+  }
+
+  const { data: isMaster, error: masterError } =
+    await bdSupabase.rpc("bd_admin_es_cuenta_maestra");
+
+  if (masterError) throw masterError;
+
+  if (isMaster === true) {
+    state.user = data.session.user;
+    state.isPlatformAdmin = false;
     showMainPortal();
     return;
   }
