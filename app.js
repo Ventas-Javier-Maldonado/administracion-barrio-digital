@@ -998,6 +998,7 @@ const viewTitles = {
   movements: ["OPERACIÓN", "Movimientos"],
   activity: ["AUDITORÍA", "Actividad"],
   users: ["ACCESOS", "Usuarios y permisos"],
+
   businesses: ["PLATAFORMA", "Negocios"]
 };
 
@@ -1998,7 +1999,8 @@ function installMainPortal() {
       if (system === "expedientes") {
         showExpedientes();
       }
-    });
+
+        });
   }
 
   const returnButton = $("returnPortalBtn");
@@ -2059,7 +2061,7 @@ function installMainPortal() {
   });
 
   window.addEventListener("popstate", event => {
-    if (!($("view-expedientes"))) {
+    if (!( $("view-expedientes") )) {
       if (event.state?.bdPortal && event.state?.bdModule === "admin") {
         showPlatformAdmin({ fromHistory: true });
       } else if (event.state?.bdPortal && event.state?.bdModule === "portal") {
@@ -2090,25 +2092,12 @@ function installMainPortal() {
    RESTAURACIÓN DE SESIÓN
 ========================================= */
 
-
 async function restoreSession() {
   const { data, error } = await bdSupabase.auth.getSession();
 
   if (error) throw error;
 
   if (!data.session) {
-    showMainPortal();
-    return;
-  }
-
-  const { data: isMaster, error: masterError } =
-    await bdSupabase.rpc("bd_admin_es_cuenta_maestra");
-
-  if (masterError) throw masterError;
-
-  if (isMaster === true) {
-    state.user = data.session.user;
-    state.isPlatformAdmin = false;
     showMainPortal();
     return;
   }
@@ -2203,9 +2192,7 @@ if ("serviceWorker" in navigator) {
 
 /* =========================================
    ADMINISTRACIÓN CENTRAL DE BARRIO DIGITAL
-   Interfaz preliminar: cuatro etapas
-   Sin guardado ni activación hasta conectar
-   autenticación central y operaciones del servidor
+   Alta real protegida por cuenta maestra + TOTP
 ========================================= */
 
 /* =========================================
@@ -2348,6 +2335,8 @@ const platformDraft = {
 };
 
 let platformStage = 1;
+let platformResult = null;
+let platformSubmitting = false;
 
 function installPlatformAdminStyles() {
   if ($("platformAdminStyles")) return;
@@ -2687,8 +2676,8 @@ function platformStageContent() {
       </div>
 
       <div class="pa-note">
-        Los datos se preparan para su revisión. Todavía no se crea un negocio
-        ni se reserva un espacio en la base de datos.
+        Al terminar el registro, el negocio quedará activo inmediatamente.
+        La instalación y mensualidad se registrarán para seguimiento de cobro.
       </div>
     `;
   }
@@ -2707,9 +2696,8 @@ function platformStageContent() {
       </div>
 
       <div class="pa-note">
-        Esta etapa no crea cuentas, no asigna membresías, no asigna permisos
-        y no solicita contraseñas. La vinculación real requiere una operación
-        autorizada del servidor.
+        Se enviará una invitación al correo del propietario para que establezca
+        su acceso. Nunca se solicita ni se almacena su contraseña aquí.
       </div>
 
       <h3>Módulos solicitados</h3>
@@ -2735,8 +2723,8 @@ function platformStageContent() {
       </div>
 
       <div class="pa-note">
-        Estas selecciones solo se conservan en esta pantalla mientras se revisa
-        el alta. No representan contratación, habilitación ni permisos efectivos.
+        Los módulos seleccionados se guardarán como habilitados para este negocio.
+        Cada negocio conservará sus propios datos y permisos.
       </div>
     `;
   }
@@ -2808,12 +2796,18 @@ function platformStageContent() {
     </div>
 
     <div class="pa-note">
-      <span class="pa-status">Pendiente de conexión</span>
-      <p>
-        El registro, expediente, asignación de espacio, creación de cuenta,
-        asignación de permisos y activación todavía no se ejecutan desde esta
-        interfaz. No se enviará información ni se marcará el negocio como activo.
-      </p>
+      ${platformResult ? `
+        <span class="pa-status">Negocio activo</span>
+        <p>Registro completado. Espacio asignado: <strong>${safe(platformResult.negocio?.espacio_codigo || "—")}</strong>.</p>
+        <p>Invitación enviada a <strong>${safe(platformResult.propietario?.correo || "")}</strong>.</p>
+        <p>Instalación: $1,350.00 · Mensualidad: $157.00 · Estado de instalación: pendiente de cobro.</p>
+        <p>ID del negocio: ${safe(platformResult.negocio?.negocio_id || "—")}</p>
+        <button class="pa-secondary" type="button" data-pa-action="new">Registrar otro negocio</button>
+      ` : `
+        <span class="pa-status">Listo para registrar y activar</span>
+        <p>Al confirmar, se creará el negocio, se asignará un espacio, se invitará al propietario, se otorgará el rol administrador y se habilitarán los módulos elegidos.</p>
+        <p>El negocio quedará activo desde este registro. El pago de instalación se seguirá por separado.</p>
+      `}
     </div>
   `;
 }
@@ -2864,7 +2858,7 @@ function renderPlatformAdmin() {
           ${
             platformStage < 4
               ? `<button class="pa-primary" type="button" data-pa-action="next">Continuar</button>`
-              : `<button class="pa-primary" type="button" data-pa-action="finish">Terminar revisión</button>`
+              : `<button class="pa-primary" type="button" data-pa-action="finish" ${platformSubmitting || platformResult ? "disabled" : ""}>${platformSubmitting ? "Registrando…" : platformResult ? "Registro completado" : "Registrar y activar negocio"}</button>`
           }
         </div>
       </section>
@@ -2882,7 +2876,7 @@ function showPlatformAdmin(options = {}) {
     root.id = "platformAdminView";
     document.body.appendChild(root);
 
-    root.addEventListener("click", event => {
+    root.addEventListener("click", async event => {
       const button = event.target.closest("[data-pa-action]");
       if (!button) return;
 
@@ -2890,6 +2884,17 @@ function showPlatformAdmin(options = {}) {
 
       if (action === "exit") {
         showMainPortal({ replaceHistory: true });
+        return;
+      }
+
+      if (action === "new") {
+        Object.keys(platformDraft).forEach(key => {
+          platformDraft[key] = key === "modulos" ? [] : key === "verificaciones" ? {} : "";
+        });
+        platformResult = null;
+        platformSubmitting = false;
+        platformStage = 1;
+        renderPlatformAdmin();
         return;
       }
 
@@ -2934,10 +2939,73 @@ function showPlatformAdmin(options = {}) {
       }
 
       if (action === "finish") {
-        notify(
-          "Revisión terminada en pantalla. El alta, guardado y activación siguen pendientes de conexión con el servidor.",
-          true
-        );
+        if (platformSubmitting || platformResult) return;
+
+        const requiredFields = [
+          "nombre_comercial",
+          "responsable",
+          "correo",
+          "giro_comercial",
+          "propietario_nombre",
+          "propietario_correo"
+        ];
+
+        const missing = requiredFields.find(key => !String(platformDraft[key] || "").trim());
+        if (missing) {
+          notify("Falta completar un dato obligatorio del alta.", true);
+          platformStage = missing.startsWith("propietario_") ? 2 : 1;
+          renderPlatformAdmin();
+          return;
+        }
+
+        if (!platformDraft.modulos.length) {
+          notify("Selecciona al menos un módulo.", true);
+          platformStage = 2;
+          renderPlatformAdmin();
+          return;
+        }
+
+        const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nSe enviará invitación a ${platformDraft.propietario_correo}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
+        if (!window.confirm(confirmText)) return;
+
+        platformSubmitting = true;
+        renderPlatformAdmin();
+
+        try {
+          const { data, error } = await bdSupabase.functions.invoke(
+            "bd-admin-registrar-negocio",
+            {
+              body: {
+                ...platformDraft,
+                modulos: platformDraft.modulos
+              }
+            }
+          );
+
+          if (error) {
+            let message = error.message || "No fue posible registrar el negocio.";
+            try {
+              const details = await error.context?.json();
+              if (details?.error) message = details.error;
+            } catch (_) {}
+            throw new Error(message);
+          }
+
+          if (!data?.ok) {
+            throw new Error(data?.error || "El servidor no confirmó el registro.");
+          }
+
+          platformResult = data;
+          platformSubmitting = false;
+          notify("Negocio registrado y activado correctamente.");
+          renderPlatformAdmin();
+        } catch (error) {
+          notify(error.message || "No se pudo completar el alta.", true);
+          platformSubmitting = false;
+          renderPlatformAdmin();
+        } finally {
+          platformSubmitting = false;
+        }
       }
     });
   }
@@ -2957,4 +3025,4 @@ function showPlatformAdmin(options = {}) {
   root.hidden = false;
 
   renderPlatformAdmin();
-}
+}                        
