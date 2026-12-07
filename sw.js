@@ -1,7 +1,6 @@
-
 "use strict";
 
-const CACHE_NAME = "barrio-administracion-v3";
+const CACHE_NAME = "barrio-administracion-v4";
 
 const CORE = [
   "./",
@@ -13,6 +12,14 @@ const CORE = [
   "./assets/icon-192.png",
   "./assets/icon-512.png"
 ];
+
+const INDEX_URL = new URL("./index.html", self.location.href).href;
+
+const STATIC_PATHS = new Set(
+  CORE
+    .filter(resource => resource !== "./")
+    .map(resource => new URL(resource, self.location.href).pathname)
+);
 
 self.addEventListener("install", event => {
   event.waitUntil(
@@ -60,31 +67,72 @@ self.addEventListener("fetch", event => {
 
   if (url.origin !== self.location.origin) return;
 
+  /*
+   * Las navegaciones reciben el HTML de la aplicación.
+   * Solo se guarda con la ruta fija index.html, nunca con parámetros
+   * de URL que puedan acompañar enlaces de recuperación o acceso.
+   */
+  if (request.mode === "navigate") {
+    event.respondWith(
+      (async () => {
+        try {
+          const response = await fetch(request);
+
+          if (response && response.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(INDEX_URL, response.clone());
+          }
+
+          return response;
+        } catch (error) {
+          const cachedPage = await caches.match(INDEX_URL);
+
+          if (cachedPage) return cachedPage;
+
+          return new Response(
+            "Sin conexión. Revisa tu conexión a internet.",
+            {
+              status: 503,
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8"
+              }
+            }
+          );
+        }
+      })()
+    );
+
+    return;
+  }
+
+  /* Solo se almacenan archivos estáticos expresamente autorizados. */
+  if (url.search || !STATIC_PATHS.has(url.pathname)) return;
+
   event.respondWith(
     (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+
+      if (cached) return cached;
+
       try {
         const response = await fetch(request);
 
         if (response && response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(request, response.clone()).catch(console.error);
+          await cache.put(request, response.clone());
         }
 
         return response;
       } catch (error) {
-        const cached = await caches.match(request);
-
-        if (cached) return cached;
-
-        if (request.mode === "navigate") {
-          const home = await caches.match("./index.html");
-          if (home) return home;
-        }
-
-        return new Response("Sin conexión. Revisa tu conexión a internet.", {
-          status: 503,
-          headers: { "Content-Type": "text/plain; charset=utf-8" }
-        });
+        return new Response(
+          "Recurso no disponible sin conexión.",
+          {
+            status: 503,
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8"
+            }
+          }
+        );
       }
     })()
   );
