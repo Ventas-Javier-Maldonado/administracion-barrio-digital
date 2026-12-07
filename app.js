@@ -1520,7 +1520,7 @@ async function startApp() {
   if (masterError) throw masterError;
   if (isMaster === true) {
     state.isPlatformAdmin = true;
-    showMainPortal({ replaceHistory: true });
+    await bdIniciarFlujoMaestro();
     return true;
   }
 
@@ -1822,6 +1822,10 @@ document.addEventListener("click", async event => {
 ========================================= */
 
 let bdMasterVerified = false;
+let bdMasterDestination = "admin";
+let bdMasterDestinationFromHistory = false;
+let expedienteData = null;
+let expedienteCurrentBusiness = null;
 
 function hidePlatformAdminView() {
   const root = $("platformAdminView");
@@ -1830,6 +1834,8 @@ function hidePlatformAdminView() {
 
 function showMainPortal(options = {}) {
   bdMasterVerified = false;
+  bdMasterDestination = "admin";
+  bdMasterDestinationFromHistory = false;
   if (!options.fromHistory) {
     const portalState = {
       ...(window.history.state || {}),
@@ -1856,6 +1862,15 @@ function showMainPortal(options = {}) {
 }
 
 function showExpedientes(options = {}) {
+  if (!bdMasterVerified && options.authorized !== true) {
+    bdMasterDestination = "expedientes";
+    bdMasterDestinationFromHistory = options.fromHistory === true;
+    bdIniciarAccesoMaestro().catch(error => {
+      notify(error.message || "No fue posible validar la cuenta maestra.", true);
+    });
+    return;
+  }
+
   if (!options.fromHistory) {
     window.history.pushState({
       ...(window.history.state || {}),
@@ -1871,6 +1886,290 @@ function showExpedientes(options = {}) {
   if ($("expedienteDetail")) $("expedienteDetail").hidden = true;
   if ($("expedientesBusinessList")) $("expedientesBusinessList").hidden = false;
   hidePlatformAdminView();
+  loadExpedientes().catch(error => {
+    const content = $("expedientesBusinessList");
+    if (content) content.innerHTML = `<p class="empty-state">${safe(error.message || "No fue posible cargar los expedientes.")}</p>`;
+  });
+}
+
+async function expedienteCall(section) {
+  const { data, error } = await bdSupabase.rpc(
+    "bd_admin_obtener_expediente",
+    { p_seccion: section }
+  );
+  if (error) {
+    if (error.code === "42501") {
+      bdMasterVerified = false;
+      bdMasterDestination = "expedientes";
+      bdMasterDestinationFromHistory = window.history.state?.bdModule === "expedientes";
+      bdIniciarAccesoMaestro().catch(authError => {
+        notify(authError.message || "La verificación maestra venció.", true);
+      });
+    }
+    throw error;
+  }
+  if (!data?.ok) throw new Error("El servidor no confirmó la consulta del expediente.");
+  return data.datos || {};
+}
+
+function expedienteValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Sí" : "No";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function expedienteInfoGrid(entries) {
+  return `<div class="expediente-info-grid">${entries.map(([label, value]) => `
+    <article class="expediente-info-item"><small>${safe(label)}</small><strong>${safe(expedienteValue(value))}</strong></article>
+  `).join("")}</div>`;
+}
+
+function renderExpedientesList() {
+  const list = $("expedientesBusinessList");
+  if (!list) return;
+  const businesses = expedienteData?.negocios || [];
+  const term = ($("expedientesSearch")?.value || "").trim().toLocaleLowerCase("es-MX");
+  const filtered = businesses.filter(b => [b.nombre_comercial, b.id, b.giro_comercial, b.responsable]
+    .some(value => String(value || "").toLocaleLowerCase("es-MX").includes(term)));
+
+  if ($("expedientesCount")) $("expedientesCount").textContent = businesses.length;
+  if ($("expedientesPending")) {
+    $("expedientesPending").textContent = businesses.filter(b =>
+      !b.propietario_usuario_id || !(b.modulos || []).some(m => m.habilitado)
+    ).length;
+  }
+
+  list.innerHTML = filtered.length ? filtered.map(b => `
+    <button class="expediente-business-card" type="button" data-expediente-business="${safe(b.id)}">
+      <strong>${safe(b.nombre_comercial || "Negocio sin nombre")}</strong>
+      <p>${safe(b.giro_comercial || "Giro no especificado")} · ${safe(b.responsable || "Sin responsable")}</p>
+      <p>Estado: ${safe(b.estado || "—")} · Espacio: ${safe(b.espacio_codigo || "Pendiente")}</p>
+      <span class="muted">${(b.modulos || []).filter(m => m.habilitado).length} módulos habilitados · ${safe(b.membresias || 0)} membresías</span>
+    </button>
+  `).join("") : `<p class="empty-state">${businesses.length ? "No hay negocios que coincidan con la búsqueda." : "Todavía no hay negocios registrados. Cuando registres el primero desde Administración central, su expediente aparecerá aquí."}</p>`;
+}
+
+function showExpedienteBusiness(businessId) {
+  const business = (expedienteData?.negocios || []).find(item => item.id === businessId);
+  if (!business) return;
+  expedienteCurrentBusiness = business;
+  if ($("expedientesBusinessList")) $("expedientesBusinessList").hidden = true;
+  if ($("expedienteDetail")) $("expedienteDetail").hidden = false;
+  if ($("expedienteBusinessName")) $("expedienteBusinessName").textContent = business.nombre_comercial || "Ficha del negocio";
+  if ($("expedienteBusinessMeta")) $("expedienteBusinessMeta").textContent = `${business.giro_comercial || "Giro no especificado"} · ${business.estado || "Estado sin definir"} · ID ${business.id}`;
+  const firstTab = document.querySelector('[data-expediente-tab="datos"]');
+  if (firstTab) firstTab.click();
+  else loadExpedienteTab("datos");
+}
+
+function renderExpedienteSection(section, data) {
+  const content = $("expedienteTabContent");
+  if (!content) return;
+  const businessId = expedienteCurrentBusiness?.id;
+
+  if (section === "datos") {
+    const b = (data.negocios || []).find(item => item.id === businessId) || expedienteCurrentBusiness;
+    if (!b) { content.innerHTML = `<p class="empty-state">No se encontró el negocio seleccionado.</p>`; return; }
+    content.innerHTML = expedienteInfoGrid([
+      ["Nombre comercial", b.nombre_comercial], ["Razón social", b.razon_social],
+      ["RFC", b.rfc], ["Giro", b.giro_comercial], ["Responsable", b.responsable],
+      ["Correo de contacto", b.correo], ["Teléfono", b.telefono], ["Domicilio", b.domicilio],
+      ["Estado", b.estado], ["Espacio asignado", b.espacio_codigo],
+      ["Estado del espacio", b.espacio_estado], ["ID del propietario", b.propietario_usuario_id],
+      ["Membresías", b.membresias], ["Creado", dateTime(b.creado_en)],
+      ["Actualizado", dateTime(b.actualizado_en)]
+    ]) + `<h3>Módulos habilitados</h3><div class="expediente-chip-list">${(b.modulos || []).length ? b.modulos.map(m => `<span class="pill ${m.habilitado ? "good" : "warn"}">${safe(m.modulo)} · ${m.habilitado ? "Activo" : "Inactivo"}</span>`).join("") : `<p class="empty-state">No hay módulos asignados.</p>`}</div>`;
+    return;
+  }
+
+  if (section === "documentos") {
+    const docs = (data.documentos || []).filter(doc =>
+      doc.negocio_id === businessId || doc.negocio_id === null
+    );
+    content.innerHTML = `
+      <form id="expedienteDocumentUpload" class="expediente-document-form">
+        <h3>Agregar documento</h3>
+        <div class="pa-fields">
+          <label class="pa-field">Título
+            <input id="expedienteDocumentTitle" required maxlength="160" placeholder="Ej. Contrato de servicio">
+          </label>
+          <label class="pa-field">Categoría
+            <select id="expedienteDocumentCategory">
+              <option value="general">General</option>
+              <option value="contrato">Contrato</option>
+              <option value="identificacion">Identificación</option>
+              <option value="fiscal">Fiscal</option>
+              <option value="comprobante">Comprobante</option>
+              <option value="tecnico">Técnico</option>
+              <option value="otro">Otro</option>
+            </select>
+          </label>
+          <label class="pa-field full">Descripción
+            <input id="expedienteDocumentDescription" maxlength="500" placeholder="Descripción breve (opcional)">
+          </label>
+          <label class="pa-field full">Archivo (PDF, imagen, DOCX, XLSX, PPTX, TXT o CSV; máximo 20 MB)
+            <input id="expedienteDocumentFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.pptx,.txt,.csv">
+          </label>
+        </div>
+        <div class="expediente-document-actions"><button class="btn btn-primary" type="submit">Guardar documento</button><span class="muted">Almacenamiento privado, visible solo con cuenta maestra y TOTP vigente.</span></div>
+        <p id="expedienteDocumentMessage" role="status" class="form-message"></p>
+      </form>
+      <h3>Documentos del expediente</h3>
+      <div class="expediente-document-list">${docs.length ? docs.map(doc => `
+        <article class="expediente-document-card">
+          <div><strong>${safe(doc.titulo)}</strong><p>${safe(doc.nombre_archivo)} · ${safe(doc.categoria)} · ${(Number(doc.tamano_bytes || 0) / 1024 / 1024).toFixed(2)} MB</p><small>${dateTime(doc.creado_en)}${doc.negocio_id === null ? " · Documento general de plataforma" : ""}</small></div>
+          <button class="small-action" type="button" data-document-open="${safe(doc.id)}">Abrir</button>
+        </article>
+      `).join("") : `<p class="empty-state">No hay documentos guardados para este expediente.</p>`}</div>
+    `;
+
+    const form = $("expedienteDocumentUpload");
+    if (form) form.addEventListener("submit", uploadExpedienteDocument);
+    content.querySelectorAll("[data-document-open]").forEach(button => {
+      button.addEventListener("click", () => openExpedienteDocument(button.dataset.documentOpen));
+    });
+    return;
+  }
+
+  if (section === "sql") {
+    content.innerHTML = expedienteInfoGrid([
+      ["Tablas públicas", data.tablas_publicas], ["Tablas Barrio Digital", data.tablas_bd],
+      ["Funciones Barrio Digital", data.funciones_bd], ["Esquemas privados", (data.esquemas_privados || []).map(x => x.esquema).join(", ")]
+    ]) + `<p class="pa-note">${safe(data.nota || "Se muestran únicamente metadatos seguros.")}</p>`;
+    return;
+  }
+
+  if (section === "comprobaciones") {
+    const rows = data.tablas || [];
+    content.innerHTML = `<p>Políticas RLS encontradas: <strong>${safe(data.politicas_totales ?? 0)}</strong></p><div class="table-wrap"><table><thead><tr><th>Tabla</th><th>RLS</th><th>Forzado</th><th>Políticas</th></tr></thead><tbody>${rows.map(row => `<tr><td>${safe(row.tabla)}</td><td>${row.rls_habilitado ? "Habilitado" : "Deshabilitado"}</td><td>${row.rls_forzado ? "Sí" : "No"}</td><td>${safe(row.politicas)}</td></tr>`).join("")}</tbody></table></div>`;
+    return;
+  }
+
+  if (section === "historial") {
+    const rows = (data.altas || []).filter(row => row.negocio_id === businessId);
+    content.innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Correo propietario</th><th>Instalación</th><th>Mensualidad</th><th>Pago instalación</th><th>Activado</th></tr></thead><tbody>${rows.map(row => `<tr><td>${dateTime(row.creado_en)}</td><td>${safe(row.correo_propietario)}</td><td>${money(row.cuota_instalacion)}</td><td>${money(row.cuota_mensual)}</td><td>${safe(row.estado_pago_instalacion)}</td><td>${row.negocio_activado_al_registrar ? "Sí" : "No"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty-state">No hay altas auditadas para este negocio.</p>`;
+    return;
+  }
+
+  if (section === "continuidad") {
+    const rows = (data.eventos || []).filter(row => row.negocio_id === businessId);
+    content.innerHTML = rows.length ? rows.map(row => `<article class="activity-item"><strong>Evento de emergencia #${safe(row.evento_id)}</strong><p>${safe(row.motivo || "Sin motivo")}</p><small>${dateTime(row.creado_en)} · ${safe(row.nivel_autenticacion || "Nivel no registrado")}</small><p>${safe(JSON.stringify(row.detalles || {}))}</p></article>`).join("") : `<p class="empty-state">No hay eventos de recuperación o continuidad registrados para este negocio.</p>`;
+    return;
+  }
+
+  if (section === "diagnostico") {
+    content.innerHTML = expedienteInfoGrid([
+      ["Negocios", data.negocios], ["Usuarios", data.usuarios], ["Membresías", data.membresias],
+      ["Espacios", data.espacios], ["Tablas Barrio Digital", data.tablas_bd],
+      ["Tablas sin RLS", data.tablas_bd_sin_rls], ["Altas auditadas", data.auditoria_altas],
+      ["Eventos de emergencia", data.eventos_emergencia], ["Generado", dateTime(data.generado_en)]
+    ]);
+    return;
+  }
+}
+
+async function uploadExpedienteDocument(event) {
+  event.preventDefault();
+  const message = $("expedienteDocumentMessage");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  const file = $("expedienteDocumentFile")?.files?.[0];
+  const title = $("expedienteDocumentTitle")?.value.trim();
+  const allowed = new Set([
+    "application/pdf", "image/jpeg", "image/png", "image/webp", "text/plain", "text/csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  ]);
+
+  if (!file || !title) return;
+  if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
+    if (message) message.textContent = "El archivo debe pesar entre 1 byte y 20 MB.";
+    return;
+  }
+  if (!allowed.has(file.type)) {
+    if (message) message.textContent = "El formato del archivo no está permitido.";
+    return;
+  }
+
+  submit.disabled = true;
+  if (message) message.textContent = "Subiendo archivo al almacenamiento privado…";
+  let storagePath = null;
+  try {
+    const { data: userData, error: userError } = await bdSupabase.auth.getUser();
+    if (userError) throw userError;
+    if (!userData?.user) throw new Error("La sesión maestra ya no está disponible.");
+
+    const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "documento";
+    const scope = expedienteCurrentBusiness?.id || "plataforma";
+    storagePath = `${scope}/${crypto.randomUUID()}/${safeName}`;
+    const { error: uploadError } = await bdSupabase.storage
+      .from("bd-admin-documentos")
+      .upload(storagePath, file, { contentType: file.type, upsert: false });
+    if (uploadError) throw uploadError;
+
+    const { error: insertError } = await bdSupabase
+      .from("bd_admin_documentos")
+      .insert({
+        negocio_id: expedienteCurrentBusiness?.id || null,
+        titulo: title,
+        categoria: $("expedienteDocumentCategory")?.value || "general",
+        descripcion: $("expedienteDocumentDescription")?.value.trim() || null,
+        storage_path: storagePath,
+        nombre_archivo: file.name,
+        mime_type: file.type,
+        tamano_bytes: file.size,
+        subido_por: userData.user.id
+      });
+    if (insertError) {
+      await bdSupabase.storage.from("bd-admin-documentos").remove([storagePath]);
+      storagePath = null;
+      throw insertError;
+    }
+
+    notify("Documento guardado en el expediente.");
+    await loadExpedienteTab("documentos");
+  } catch (error) {
+    if (message) message.textContent = error.message || "No fue posible guardar el documento.";
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+async function openExpedienteDocument(documentId) {
+  try {
+    const { data, error } = await bdSupabase.rpc("bd_admin_obtener_expediente", { p_seccion: "documentos" });
+    if (error) throw error;
+    const item = (data?.datos?.documentos || []).find(row => row.id === documentId);
+    if (!item) throw new Error("El documento ya no está disponible.");
+    const { data: signed, error: signedError } = await bdSupabase.storage
+      .from("bd-admin-documentos")
+      .createSignedUrl(item.storage_path, 120);
+    if (signedError) throw signedError;
+    window.open(signed.signedUrl, "_blank", "noopener,noreferrer");
+  } catch (error) {
+    notify(error.message || "No fue posible abrir el documento.", true);
+  }
+}
+
+async function loadExpedienteTab(section) {
+  const content = $("expedienteTabContent");
+  if (content) content.innerHTML = `<p class="empty-state">Consultando información segura del servidor…</p>`;
+  const rpcSection = section === "sql" ? "sql_configuraciones" : section;
+  try {
+    const data = await expedienteCall(rpcSection);
+    renderExpedienteSection(section, data);
+  } catch (error) {
+    if (content) content.innerHTML = `<p class="empty-state">${safe(error.message || "No fue posible consultar esta sección.")}</p>`;
+  }
+}
+
+async function loadExpedientes() {
+  const list = $("expedientesBusinessList");
+  if (list) list.innerHTML = `<p class="empty-state">Cargando negocios desde Supabase…</p>`;
+  const data = await expedienteCall("resumen");
+  expedienteData = data;
+  renderExpedientesList();
 }
 
 function showProjectLogin() {
@@ -1908,8 +2207,37 @@ function showProjectLogin() {
   }
 }
 
+function installExpedienteStyles() {
+  if ($("expedienteRuntimeStyles")) return;
+  const style = document.createElement("style");
+  style.id = "expedienteRuntimeStyles";
+  style.textContent = `
+    .expediente-info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .expediente-info-item { min-width:0; padding:13px; border:1px solid #315344; border-radius:10px; background:#20372f; overflow-wrap:anywhere; }
+    .expediente-info-item small { display:block; margin-bottom:6px; color:#9cb8a8; }
+    .expediente-info-item strong { color:#e5f4ec; font-size:14px; }
+    .expediente-document-form { padding:16px; margin-bottom:20px; border:1px solid #315344; border-radius:12px; }
+    .expediente-document-form .pa-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .expediente-document-form .pa-field { display:flex; flex-direction:column; gap:7px; color:#bcd2c5; font-size:13px; }
+    .expediente-document-form .pa-field.full { grid-column:1/-1; }
+    .expediente-document-form input,.expediente-document-form select { width:100%; min-height:42px; padding:9px 11px; border:1px solid #315344; border-radius:8px; background:#182a25; color:#e5f4ec; font:inherit; }
+    .expediente-document-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px; }
+    .expediente-document-list { display:grid; gap:10px; }
+    .expediente-document-card { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px; border:1px solid #315344; border-radius:10px; }
+    .expediente-document-card strong { color:#e5f4ec; }
+    .expediente-document-card p,.expediente-document-card small { display:block; margin:5px 0 0; color:#9cb8a8; overflow-wrap:anywhere; }
+    .expediente-chip-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .expediente-business-card { width:100%; text-align:left; cursor:pointer; font:inherit; }
+    .expediente-business-card:hover { border-color:#7184d7; transform:translateY(-1px); }
+    .expediente-business-card:focus-visible { outline:3px solid #9aacef; outline-offset:2px; }
+    @media(max-width:700px) { .expediente-info-grid,.expediente-document-form .pa-fields { grid-template-columns:1fr; } }
+  `;
+  document.head.appendChild(style);
+}
+
 function installMainPortal() {
   const portal = $("portalView");
+  installExpedienteStyles();
 
   if (!portal) {
     throw new Error(
@@ -1994,6 +2322,7 @@ function installMainPortal() {
           "administración"
         ].includes(system)
       ) {
+        bdMasterDestination = "admin";
         bdIniciarAccesoMaestro().catch(error => {
           notify(error.message || "No fue posible validar la cuenta maestra.", true);
         });
@@ -2046,22 +2375,24 @@ function installMainPortal() {
         item.classList.toggle("active", active);
         item.setAttribute("aria-selected", String(active));
       });
-      const labels = {
-        datos: "Datos del negocio",
-        documentos: "Documentos",
-        sql: "SQL y configuraciones",
-        comprobaciones: "Comprobaciones",
-        historial: "Historial",
-        continuidad: "Continuidad del proyecto",
-        diagnostico: "Diagnóstico"
-      };
-      const content = $("expedienteTabContent");
-      if (content) {
-        content.innerHTML =
-          `<p class="empty-state">La sección <strong>${safe(labels[tab.dataset.expedienteTab] || "Expediente")}</strong> está diseñada. Su información se conectará después de validar las consultas y permisos correspondientes.</p>`;
-      }
+      loadExpedienteTab(tab.dataset.expedienteTab);
     });
   });
+
+  const expedienteSearch = $("expedientesSearch");
+  if (expedienteSearch && !expedienteSearch.dataset.bound) {
+    expedienteSearch.dataset.bound = "true";
+    expedienteSearch.addEventListener("input", renderExpedientesList);
+  }
+
+  const expedienteList = $("expedientesBusinessList");
+  if (expedienteList && !expedienteList.dataset.bound) {
+    expedienteList.dataset.bound = "true";
+    expedienteList.addEventListener("click", event => {
+      const card = event.target.closest("[data-expediente-business]");
+      if (card) showExpedienteBusiness(card.dataset.expedienteBusiness);
+    });
+  }
 
   window.addEventListener("popstate", event => {
     if (!( $("view-expedientes") )) {
@@ -2100,9 +2431,12 @@ async function restoreSession() {
 
   if (error) throw error;
 
-  // Una sesión existente no debe abrir módulos automáticamente.
-  // El usuario siempre llega primero al portal y elige qué sistema abrir.
-  showMainPortal({ replaceHistory: true });
+  if (!data.session) {
+    showMainPortal();
+    return;
+  }
+
+  await startApp();
 }
 
 /* =========================================
@@ -2227,28 +2561,15 @@ async function bdIniciarAccesoMaestro() {
   if (masterError) throw masterError;
   if (isMaster !== true) {
     notify("Esta sección requiere la cuenta maestra autorizada.", true);
-    showMainPortal({ replaceHistory: true });
+    showMainPortal();
     return;
   }
-
-  // Registrar el paso de verificación para que Atrás vuelva al portal.
-  if (!(window.history.state?.bdPortal && window.history.state?.bdModule === "admin")) {
-    window.history.pushState({
-      ...(window.history.state || {}),
-      bdPortal: true,
-      bdModule: "admin"
-    }, "", window.location.href);
-  }
-
   await bdIniciarFlujoMaestro();
 }
 
 async function bdIniciarFlujoMaestro() {
   const root = bdMasterRoot();
-  root.innerHTML = `<section style="max-width:760px;margin:5vh auto;background:white;padding:28px;border-radius:18px;box-shadow:0 8px 32px #15223818"><h1>Seguridad de administración central</h1><p>Verificación de identidad con autenticación de dos factores (TOTP).</p><div id="bdMasterMessage" role="status">Comprobando autenticación…</div><div id="bdMasterContent"></div><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px"><button id="bdMasterBackPortal" type="button">Regresar al portal</button><button id="bdMasterLogout" type="button">Cerrar sesión</button></div></section>`;
-  $("bdMasterBackPortal").addEventListener("click", () => {
-    showMainPortal({ replaceHistory: true });
-  });
+  root.innerHTML = `<section style="max-width:760px;margin:5vh auto;background:white;padding:28px;border-radius:18px;box-shadow:0 8px 32px #15223818"><h1>Seguridad de administración central</h1><p>Verificación de identidad con autenticación de dos factores (TOTP).</p><div id="bdMasterMessage" role="status">Comprobando autenticación…</div><div id="bdMasterContent"></div><button id="bdMasterLogout" type="button" style="margin-top:20px">Cerrar sesión</button></section>`;
   $("bdMasterLogout").addEventListener("click", async () => { await bdCerrarSesion(); location.reload(); });
   try {
     const { data: factors, error } = await bdSupabase.auth.mfa.listFactors();
@@ -2319,6 +2640,15 @@ async function bdMasterShowConsole() {
   const gate = $("bdMasterGate");
   if (gate) gate.hidden = true;
 
+  if (bdMasterDestination === "expedientes") {
+    const fromHistory = bdMasterDestinationFromHistory;
+    bdMasterDestination = "admin";
+    bdMasterDestinationFromHistory = false;
+    showExpedientes({ fromHistory, authorized: true });
+    return;
+  }
+
+  bdMasterDestination = "admin";
   showPlatformAdmin();
 }
 
@@ -3009,23 +3339,8 @@ function showPlatformAdmin(options = {}) {
           }
         }
 
-        if (platformStage === 3) {
-          const requiredChecks = [
-            "espacio",
-            "propietario",
-            "membresia",
-            "modulos",
-            "aislamiento"
-          ];
-          const allChecked = requiredChecks.every(
-            key => platformDraft.verificaciones[key] === true
-          );
-
-          if (!allChecked) {
-            notify("Completa las cinco revisiones antes de continuar.", true);
-            return;
-          }
-        }
+        // Las casillas de verificación son una lista de trabajo informativa.
+        // No bloquean la navegación ni sustituyen las validaciones del servidor.
 
         platformStage = Math.min(4, platformStage + 1);
         renderPlatformAdmin();
