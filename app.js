@@ -2102,6 +2102,18 @@ async function restoreSession() {
     return;
   }
 
+  const { data: isMaster, error: masterError } =
+    await bdSupabase.rpc("bd_admin_es_cuenta_maestra");
+
+  if (masterError) throw masterError;
+
+  if (isMaster === true) {
+    state.user = data.session.user;
+    state.isPlatformAdmin = false;
+    showMainPortal();
+    return;
+  }
+
   await startApp();
 }
 
