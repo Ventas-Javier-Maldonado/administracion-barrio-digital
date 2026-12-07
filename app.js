@@ -998,7 +998,6 @@ const viewTitles = {
   movements: ["OPERACIÓN", "Movimientos"],
   activity: ["AUDITORÍA", "Actividad"],
   users: ["ACCESOS", "Usuarios y permisos"],
-
   businesses: ["PLATAFORMA", "Negocios"]
 };
 
@@ -1822,12 +1821,15 @@ document.addEventListener("click", async event => {
    PORTAL PRINCIPAL
 ========================================= */
 
+let bdMasterVerified = false;
+
 function hidePlatformAdminView() {
   const root = $("platformAdminView");
   if (root) root.hidden = true;
 }
 
 function showMainPortal(options = {}) {
+  bdMasterVerified = false;
   if (!options.fromHistory) {
     const portalState = {
       ...(window.history.state || {}),
@@ -1992,15 +1994,16 @@ function installMainPortal() {
           "administración"
         ].includes(system)
       ) {
-        bdIniciarAccesoMaestro();
+        bdIniciarAccesoMaestro().catch(error => {
+          notify(error.message || "No fue posible validar la cuenta maestra.", true);
+        });
         return;
       }
 
       if (system === "expedientes") {
         showExpedientes();
       }
-
-        });
+    });
   }
 
   const returnButton = $("returnPortalBtn");
@@ -2102,18 +2105,6 @@ async function restoreSession() {
     return;
   }
 
-  const { data: isMaster, error: masterError } =
-    await bdSupabase.rpc("bd_admin_es_cuenta_maestra");
-
-  if (masterError) throw masterError;
-
-  if (isMaster === true) {
-    state.user = data.session.user;
-    state.isPlatformAdmin = false;
-    showMainPortal();
-    return;
-  }
-
   await startApp();
 }
 
@@ -2211,7 +2202,6 @@ if ("serviceWorker" in navigator) {
    ACCESO MAESTRO + TOTP + RECUPERACIÓN
 ========================================= */
 
-let bdMasterVerified = false;
 let bdMasterFactorId = null;
 
 function bdMasterRoot() {
@@ -2228,6 +2218,7 @@ function bdMasterRoot() {
 }
 
 async function bdIniciarAccesoMaestro() {
+  bdMasterVerified = false;
   const { data: sessionData, error } = await bdSupabase.auth.getSession();
   if (error) throw error;
   if (!sessionData.session) {
@@ -2303,12 +2294,40 @@ async function bdMasterChallenge() {
 }
 
 async function bdMasterShowConsole() {
-  const { data: aal, error: aalError } = await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: aal, error: aalError } =
+    await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
+
   if (aalError) throw aalError;
-  if (aal.currentLevel !== "aal2") throw new Error("La sesión aún no alcanza el nivel de seguridad AAL2.");
+
+  if (aal.currentLevel !== "aal2") {
+    bdMasterVerified = false;
+    throw new Error("La sesión aún no alcanza el nivel de seguridad AAL2.");
+  }
+
+  bdMasterVerified = true;
+
+  const gate = $("bdMasterGate");
+  if (gate) gate.hidden = true;
+
+  showPlatformAdmin();
+}
+
+async function bdMasterShowEmergencyConsole() {
+  const { data: masterAllowed, error: masterError } =
+    await bdSupabase.rpc("bd_es_admin_maestro_seguro");
+
+  if (masterError) throw masterError;
+
+  if (masterAllowed !== true) {
+    throw new Error(
+      "La verificación TOTP ya no está vigente. Vuelve a validar tu cuenta maestra."
+    );
+  }
+
   const root = bdMasterRoot();
   $("bdMasterMessage").textContent = "Autenticación TOTP verificada.";
-  $("bdMasterContent").innerHTML = `<h2>Recuperación de control de negocio</h2><p>Esta operación suspende únicamente la membresía comprometida dentro del negocio indicado, restaura al propietario correcto y registra el evento.</p><form id="bdMasterRecoveryForm"><label>ID del negocio</label><input name="negocio" required placeholder="UUID del negocio" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>UUID del propietario correcto</label><input name="propietario" required placeholder="UUID del propietario" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>UUID del usuario a retirar</label><input name="retirar" required placeholder="UUID del administrador comprometido" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>Motivo documentado</label><textarea name="motivo" required minlength="20" rows="4" style="display:block;width:100%;padding:10px;margin:6px 0 12px" placeholder="Describe el incidente y la razón de la recuperación"></textarea><label><input type="checkbox" name="confirmar" required> Confirmo que los identificadores y la intervención son correctos.</label><button type="submit" style="display:block;margin-top:16px">Ejecutar recuperación</button></form><p id="bdMasterRecoveryMessage" role="status"></p><hr><h2>Historial de emergencias</h2><button type="button" id="bdMasterHistoryBtn">Consultar historial</button><pre id="bdMasterHistory" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button type="button" id="bdMasterExit">Regresar al portal</button>`;
+  $("bdMasterContent").innerHTML = `<h2>Recuperación de control de negocio</h2><p>Esta consola está reservada para incidentes. Suspende únicamente la membresía comprometida dentro del negocio indicado, restaura al propietario correcto y registra el evento.</p><form id="bdMasterRecoveryForm"><label>ID del negocio</label><input name="negocio" required placeholder="UUID del negocio" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>UUID del propietario correcto</label><input name="propietario" required placeholder="UUID del propietario" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>UUID del usuario a retirar</label><input name="retirar" required placeholder="UUID del administrador comprometido" style="display:block;width:100%;padding:10px;margin:6px 0 12px"><label>Motivo documentado</label><textarea name="motivo" required minlength="20" rows="4" style="display:block;width:100%;padding:10px;margin:6px 0 12px" placeholder="Describe el incidente y la razón de la recuperación"></textarea><label><input type="checkbox" name="confirmar" required> Confirmo que los identificadores y la intervención son correctos.</label><button type="submit" style="display:block;margin-top:16px">Ejecutar recuperación</button></form><p id="bdMasterRecoveryMessage" role="status"></p><hr><h2>Historial de emergencias</h2><button type="button" id="bdMasterHistoryBtn">Consultar historial</button><pre id="bdMasterHistory" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px"><button type="button" id="bdMasterAdminReturn">Regresar a administración central</button><button type="button" id="bdMasterExit">Regresar al portal</button></div>`;
+
   $("bdMasterRecoveryForm").addEventListener("submit", async event => {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
@@ -2316,19 +2335,44 @@ async function bdMasterShowConsole() {
     const out = $("bdMasterRecoveryMessage");
     out.textContent = "Procesando…";
     try {
-      const { data, error } = await bdSupabase.rpc("bd_admin_recuperar_control_negocio", { p_negocio_id: f.get("negocio").trim(), p_propietario_correcto_id: f.get("propietario").trim(), p_usuario_retirar_id: f.get("retirar").trim(), p_motivo: f.get("motivo").trim() });
+      const { data, error } = await bdSupabase.rpc(
+        "bd_admin_recuperar_control_negocio",
+        {
+          p_negocio_id: f.get("negocio").trim(),
+          p_propietario_correcto_id: f.get("propietario").trim(),
+          p_usuario_retirar_id: f.get("retirar").trim(),
+          p_motivo: f.get("motivo").trim()
+        }
+      );
       if (error) throw error;
       out.textContent = "Recuperación ejecutada y registrada.";
-    } catch (error) { out.textContent = error.message || String(error); }
+    } catch (error) {
+      out.textContent = error.message || String(error);
+    }
   });
+
   $("bdMasterHistoryBtn").addEventListener("click", async () => {
     try {
-      const { data, error } = await bdSupabase.rpc("bd_admin_listar_historial_emergencias", { p_negocio_id: null, p_limite: 50 });
+      const { data, error } = await bdSupabase.rpc(
+        "bd_admin_listar_historial_emergencias",
+        { p_negocio_id: null, p_limite: 50 }
+      );
       if (error) throw error;
       $("bdMasterHistory").textContent = JSON.stringify(data || [], null, 2);
-    } catch (error) { $("bdMasterHistory").textContent = error.message || String(error); }
+    } catch (error) {
+      $("bdMasterHistory").textContent = error.message || String(error);
+    }
   });
-  $("bdMasterExit").addEventListener("click", () => { showMainPortal(); });
+
+  $("bdMasterAdminReturn").addEventListener("click", () => {
+    const gate = $("bdMasterGate");
+    if (gate) gate.hidden = true;
+    showPlatformAdmin({ fromHistory: true });
+  });
+
+  $("bdMasterExit").addEventListener("click", () => {
+    showMainPortal({ replaceHistory: true });
+  });
 }
 
 const platformDraft = {
@@ -2386,6 +2430,13 @@ function installPlatformAdminStyles() {
     .pa-top p {
       margin: 7px 0 0;
       color: #68758a;
+    }
+
+    .pa-top-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
     }
 
     .pa-back {
@@ -2674,7 +2725,7 @@ function platformStageContent() {
         ${platformField("rfc", "RFC")}
         <div class="pa-field">
           <label for="pa-giro_comercial">Giro comercial</label>
-          <select id="pa-giro_comercial" data-pa-field="giro_comercial">
+          <select id="pa-giro_comercial" data-pa-field="giro_comercial" required aria-required="true">
             <option value="">Selecciona el giro</option>
             ${["Alimentos y bebidas", "Comercio", "Servicios", "Restaurante", "Dulcería", "Otro"].map(x =>
               `<option value="${safe(x)}" ${platformDraft.giro_comercial === x ? "selected" : ""}>${safe(x)}</option>`
@@ -2842,9 +2893,14 @@ function renderPlatformAdmin() {
           <h1>Administración central</h1>
           <p>Control de registros, espacios, permisos y activación de negocios.</p>
         </div>
-        <button class="pa-back" type="button" data-pa-action="exit">
-          ← Regresar al portal
-        </button>
+        <div class="pa-top-actions">
+          <button class="pa-secondary" type="button" data-pa-action="emergency">
+            Consola de emergencias
+          </button>
+          <button class="pa-back" type="button" data-pa-action="exit">
+            ← Regresar al portal
+          </button>
+        </div>
       </header>
 
       <nav class="pa-steps" aria-label="Etapas del alta">
@@ -2879,6 +2935,13 @@ function renderPlatformAdmin() {
 }
 
 function showPlatformAdmin(options = {}) {
+  if (!bdMasterVerified) {
+    bdIniciarAccesoMaestro().catch(error => {
+      notify(error.message || "No fue posible validar la cuenta maestra.", true);
+    });
+    return;
+  }
+
   installPlatformAdminStyles();
 
   let root = $("platformAdminView");
@@ -2896,6 +2959,15 @@ function showPlatformAdmin(options = {}) {
 
       if (action === "exit") {
         showMainPortal({ replaceHistory: true });
+        return;
+      }
+
+      if (action === "emergency") {
+        try {
+          await bdMasterShowEmergencyConsole();
+        } catch (error) {
+          notify(error.message || "No fue posible abrir la consola de emergencias.", true);
+        }
         return;
       }
 
@@ -3037,4 +3109,4 @@ function showPlatformAdmin(options = {}) {
   root.hidden = false;
 
   renderPlatformAdmin();
-}                        
+}
