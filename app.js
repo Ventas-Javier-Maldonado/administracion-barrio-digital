@@ -2139,3 +2139,587 @@ if ("serviceWorker" in navigator) {
       });
   });
 }
+
+
+/* =========================================
+   ADMINISTRACIÓN CENTRAL DE BARRIO DIGITAL
+   Interfaz inicial: cuatro etapas
+   Sin guardado hasta conectar el servidor
+========================================= */
+
+const platformDraft = {
+  nombre_comercial: "",
+  razon_social: "",
+  rfc: "",
+  giro_comercial: "",
+  responsable: "",
+  telefono: "",
+  correo: "",
+  domicilio: "",
+  propietario_correo: "",
+  propietario_nombre: "",
+  modulos: [],
+  verificaciones: {}
+};
+
+let platformStage = 1;
+
+function installPlatformAdminStyles() {
+  if ($("platformAdminStyles")) return;
+
+  const style = document.createElement("style");
+  style.id = "platformAdminStyles";
+
+  style.textContent = `
+    #platformAdminView {
+      min-height: 100vh;
+      padding: 28px;
+      background: #f4f6fa;
+      color: #202b3c;
+      font-family: inherit;
+    }
+
+    .pa-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    .pa-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 30px;
+    }
+
+    .pa-top h1 {
+      margin: 0;
+      font-size: 27px;
+    }
+
+    .pa-top p {
+      margin: 7px 0 0;
+      color: #68758a;
+    }
+
+    .pa-back {
+      border: 1px solid #d8deea;
+      background: #fff;
+      color: #34445d;
+      border-radius: 9px;
+      padding: 11px 16px;
+      cursor: pointer;
+    }
+
+    .pa-steps {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .pa-step {
+      padding: 15px;
+      border: 1px solid #dce2ec;
+      border-radius: 12px;
+      background: #fff;
+      color: #68758a;
+      text-align: left;
+    }
+
+    .pa-step.active {
+      border-color: #536bd5;
+      background: #eef1ff;
+      color: #344bb2;
+    }
+
+    .pa-step strong {
+      display: block;
+      margin-bottom: 5px;
+    }
+
+    .pa-card {
+      padding: 26px;
+      border: 1px solid #e0e5ee;
+      border-radius: 15px;
+      background: #fff;
+      box-shadow: 0 5px 22px rgba(30, 45, 75, .045);
+    }
+
+    .pa-card h2 {
+      margin: 0 0 8px;
+      font-size: 21px;
+    }
+
+    .pa-description {
+      margin: 0 0 24px;
+      color: #68758a;
+      line-height: 1.5;
+    }
+
+    .pa-fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .pa-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .pa-field.full {
+      grid-column: 1 / -1;
+    }
+
+    .pa-field label {
+      font-size: 13px;
+      font-weight: 650;
+      color: #34445d;
+    }
+
+    .pa-field input,
+    .pa-field select,
+    .pa-field textarea {
+      width: 100%;
+      min-height: 43px;
+      padding: 10px 12px;
+      border: 1px solid #d6ddea;
+      border-radius: 8px;
+      background: #fff;
+      color: #202b3c;
+      font: inherit;
+    }
+
+    .pa-field textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    .pa-checks {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .pa-check {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 14px;
+      border: 1px solid #e0e5ee;
+      border-radius: 9px;
+      line-height: 1.4;
+    }
+
+    .pa-check input {
+      margin-top: 3px;
+    }
+
+    .pa-note {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 9px;
+      background: #f3f5fa;
+      color: #59677d;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .pa-actions {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 26px;
+      padding-top: 20px;
+      border-top: 1px solid #e8ebf1;
+    }
+
+    .pa-primary,
+    .pa-secondary {
+      min-height: 43px;
+      padding: 10px 18px;
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 650;
+    }
+
+    .pa-primary {
+      background: #4059c7;
+      color: #fff;
+    }
+
+    .pa-secondary {
+      background: #edf0f6;
+      color: #34445d;
+    }
+
+    .pa-primary:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .pa-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .pa-summary-item {
+      padding: 13px;
+      border: 1px solid #e3e8f0;
+      border-radius: 9px;
+      overflow-wrap: anywhere;
+    }
+
+    .pa-summary-item small {
+      display: block;
+      margin-bottom: 5px;
+      color: #748097;
+    }
+
+    .pa-summary-item strong {
+      font-size: 14px;
+    }
+
+    .pa-status {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 20px;
+      background: #fff3d8;
+      color: #8a641b;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    @media (max-width: 700px) {
+      #platformAdminView {
+        padding: 16px;
+      }
+
+      .pa-top {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .pa-steps {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .pa-fields,
+      .pa-checks,
+      .pa-summary {
+        grid-template-columns: 1fr;
+      }
+
+      .pa-card {
+        padding: 18px;
+      }
+    }
+  `;
+
+  document.head.appendChild(style);
+}
+
+function platformReadFields() {
+  const root = $("platformAdminView");
+  if (!root) return;
+
+  root.querySelectorAll("[data-pa-field]").forEach(input => {
+    platformDraft[input.dataset.paField] = input.value.trim();
+  });
+
+  const modules = [];
+
+  root.querySelectorAll("[data-pa-module]:checked").forEach(input => {
+    modules.push(input.value);
+  });
+
+  platformDraft.modulos = modules;
+
+  const checks = {};
+
+  root.querySelectorAll("[data-pa-check]").forEach(input => {
+    checks[input.dataset.paCheck] = input.checked;
+  });
+
+  platformDraft.verificaciones = checks;
+}
+
+function platformField(key, label, type = "text", full = false) {
+  const value = safe(platformDraft[key] || "");
+
+  return `
+    <div class="pa-field ${full ? "full" : ""}">
+      <label for="pa-${key}">${label}</label>
+      <input
+        id="pa-${key}"
+        name="${key}"
+        type="${type}"
+        value="${value}"
+        data-pa-field="${key}"
+        ${["nombre_comercial", "responsable", "correo", "propietario_correo"].includes(key) ? "required" : ""}
+      >
+    </div>
+  `;
+}
+
+function platformStageContent() {
+  if (platformStage === 1) {
+    return `
+      <h2>Alta de negocio</h2>
+      <p class="pa-description">
+        Registra la información general y comercial del negocio.
+      </p>
+
+      <div class="pa-fields">
+        ${platformField("nombre_comercial", "Nombre comercial")}
+        ${platformField("razon_social", "Razón social")}
+        ${platformField("rfc", "RFC")}
+        <div class="pa-field">
+          <label for="pa-giro_comercial">Giro comercial</label>
+          <select id="pa-giro_comercial" data-pa-field="giro_comercial">
+            <option value="">Selecciona el giro</option>
+            ${["Alimentos y bebidas", "Comercio", "Servicios", "Restaurante", "Dulcería", "Otro"].map(x =>
+              `<option value="${x}" ${platformDraft.giro_comercial === x ? "selected" : ""}>${x}</option>`
+            ).join("")}
+          </select>
+        </div>
+        ${platformField("responsable", "Responsable del negocio")}
+        ${platformField("telefono", "Teléfono", "tel")}
+        ${platformField("correo", "Correo de contacto", "email")}
+        ${platformField("domicilio", "Domicilio", "text", true)}
+      </div>
+
+      <div class="pa-note">
+        Los datos se preparan para su revisión. Todavía no se crea un negocio
+        ni se reserva un espacio en la base de datos.
+      </div>
+    `;
+  }
+
+  if (platformStage === 2) {
+    return `
+      <h2>Permisos y propietario</h2>
+      <p class="pa-description">
+        Identifica a la persona responsable que recibirá el acceso inicial
+        de administración de su negocio.
+      </p>
+
+      <div class="pa-fields">
+        ${platformField("propietario_nombre", "Nombre del propietario")}
+        ${platformField("propietario_correo", "Correo de acceso", "email")}
+      </div>
+
+      <div class="pa-note">
+        Esta etapa no crea cuentas, no asigna membresías y no solicita
+        contraseñas. La vinculación real se hará mediante una operación
+        autorizada del servidor.
+      </div>
+    `;
+  }
+
+  if (platformStage === 3) {
+    const checks = [
+      ["espacio", "Espacio único disponible y correctamente identificado"],
+      ["propietario", "Propietario identificado y validado"],
+      ["membresia", "Membresía del propietario prevista"],
+      ["modulos", "Módulos contratados y permisos revisados"],
+      ["aislamiento", "Aislamiento entre negocios y seguridad RLS revisados"]
+    ];
+
+    return `
+      <h2>Verificación</h2>
+      <p class="pa-description">
+        Marca cada revisión únicamente cuando exista evidencia de que fue
+        comprobada. Estas marcas son una lista de trabajo, no una validación
+        automática de Supabase.
+      </p>
+
+      <div class="pa-checks">
+        ${checks.map(([key, label]) => `
+          <label class="pa-check">
+            <input
+              type="checkbox"
+              data-pa-check="${key}"
+              ${platformDraft.verificaciones[key] ? "checked" : ""}
+            >
+            <span>${label}</span>
+          </label>
+        `).join("")}
+      </div>
+
+      <div class="pa-note">
+        La comprobación técnica definitiva requiere consultar las relaciones,
+        permisos y políticas reales del servidor.
+      </div>
+    `;
+  }
+
+  const entries = [
+    ["Nombre comercial", platformDraft.nombre_comercial],
+    ["Razón social", platformDraft.razon_social],
+    ["RFC", platformDraft.rfc],
+    ["Giro", platformDraft.giro_comercial],
+    ["Responsable", platformDraft.responsable],
+    ["Teléfono", platformDraft.telefono],
+    ["Correo del negocio", platformDraft.correo],
+    ["Domicilio", platformDraft.domicilio],
+    ["Propietario", platformDraft.propietario_nombre],
+    ["Correo de acceso", platformDraft.propietario_correo],
+    ["Módulos", platformDraft.modulos.join(", ") || "Pendientes de definir"]
+  ];
+
+  return `
+    <h2>Guardar y activar</h2>
+    <p class="pa-description">
+      Revisa la información antes de continuar con la conexión del servidor.
+    </p>
+
+    <div class="pa-summary">
+      ${entries.map(([label, value]) => `
+        <div class="pa-summary-item">
+          <small>${label}</small>
+          <strong>${safe(value || "—")}</strong>
+        </div>
+      `).join("")}
+    </div>
+
+    <div class="pa-note">
+      <span class="pa-status">Pendiente de conexión</span>
+      <p>
+        El registro, expediente, asignación de espacio y activación todavía
+        no se pueden ejecutar desde esta interfaz. No se enviará información
+        ni se marcará el negocio como activo.
+      </p>
+    </div>
+  `;
+}
+
+function renderPlatformAdmin() {
+  const root = $("platformAdminView");
+  if (!root) return;
+
+  const steps = [
+    "Alta de negocio",
+    "Permisos",
+    "Verificación",
+    "Guardar y activar"
+  ];
+
+  root.innerHTML = `
+    <div class="pa-shell">
+      <header class="pa-top">
+        <div>
+          <h1>Administración central</h1>
+          <p>Control de registros, espacios, permisos y activación de negocios.</p>
+        </div>
+        <button class="pa-back" type="button" data-pa-action="exit">
+          ← Regresar al portal
+        </button>
+      </header>
+
+      <nav class="pa-steps" aria-label="Etapas del alta">
+        ${steps.map((label, index) => `
+          <div class="pa-step ${platformStage === index + 1 ? "active" : ""}">
+            <strong>${index + 1}. ${label}</strong>
+            <span>${platformStage > index + 1 ? "Revisada" : platformStage === index + 1 ? "En curso" : "Pendiente"}</span>
+          </div>
+        `).join("")}
+      </nav>
+
+      <section class="pa-card">
+        ${platformStageContent()}
+
+        <div class="pa-actions">
+          <button
+            class="pa-secondary"
+            type="button"
+            data-pa-action="previous"
+            ${platformStage === 1 ? "disabled" : ""}
+          >Anterior</button>
+
+          ${
+            platformStage < 4
+              ? `<button class="pa-primary" type="button" data-pa-action="next">Continuar</button>`
+              : `<button class="pa-primary" type="button" data-pa-action="finish">Conectar guardado</button>`
+          }
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function showPlatformAdmin() {
+  installPlatformAdminStyles();
+
+  let root = $("platformAdminView");
+
+  if (!root) {
+    root = document.createElement("main");
+    root.id = "platformAdminView";
+    document.body.appendChild(root);
+
+    root.addEventListener("click", event => {
+      const button = event.target.closest("[data-pa-action]");
+      if (!button) return;
+
+      const action = button.dataset.paAction;
+
+      if (action === "exit") {
+        showMainPortal();
+        return;
+      }
+
+      platformReadFields();
+
+      if (action === "previous") {
+        platformStage = Math.max(1, platformStage - 1);
+        renderPlatformAdmin();
+        return;
+      }
+
+      if (action === "next") {
+        const required = root.querySelectorAll("[required]");
+        for (const input of required) {
+          if (!input.value.trim() || !input.checkValidity()) {
+            input.reportValidity();
+            return;
+          }
+        }
+
+        if (platformStage === 3) {
+          const checks = Object.values(platformDraft.verificaciones);
+          if (checks.length !== 5 || checks.some(value => value !== true)) {
+            notify("Completa las cinco revisiones antes de continuar.", true);
+            return;
+          }
+        }
+
+        platformStage = Math.min(4, platformStage + 1);
+        renderPlatformAdmin();
+        return;
+      }
+
+      if (action === "finish") {
+        notify(
+          "La interfaz está lista. Falta conectar y verificar las operaciones de guardado y activación del servidor.",
+          true
+        );
+      }
+    });
+  }
+
+  $("portalView").hidden = true;
+  $("loginView").hidden = true;
+  $("appView").hidden = true;
+  $("view-expedientes").hidden = true;
+  root.hidden = false;
+
+  platformStage = 1;
+  renderPlatformAdmin();
+}
+
