@@ -266,21 +266,28 @@ $("recoveryUpdateForm")?.addEventListener("submit", async event => {
 ========================================= */
 
 async function loadBusinesses() {
-  state.businesses = [];
-  state.business = null;
+  const previousBusinessId = state.business?.id || null;
 
-  /*
-    La consulta directa a bd_negocios no se ejecuta aquí:
-    el esquema de seguridad tiene bloqueado el CRUD directo.
-    La lista debe llegar mediante una función RPC autorizada.
-    No se inventa el nombre ni los argumentos de esa función.
-  */
+  state.businesses = await queryOrThrow(
+    bdSupabase.rpc("bd_listar_negocios")
+  );
+
+  state.business =
+    state.businesses.find(b => b.id === previousBusinessId) ||
+    (state.businesses.length === 1 ? state.businesses[0] : null);
 
   const select = $("businessSelect");
 
   if (select) {
-    select.innerHTML =
-      "<option value=''>Negocios disponibles mediante autorización</option>";
+    select.innerHTML = [
+      `<option value="">${state.businesses.length > 1 ? "Selecciona un negocio" : "Sin negocio asignado"}</option>`,
+      ...state.businesses.map(b =>
+        `<option value="${safe(b.id)}">${safe(b.nombre_comercial || "Negocio")}</option>`
+      )
+    ].join("");
+
+    select.value = state.business?.id || "";
+    select.disabled = state.businesses.length <= 1;
   }
 }
 
@@ -291,6 +298,7 @@ function renderBusinesses() {
   body.innerHTML = state.businesses.length
     ? state.businesses.map(b => `
       <tr>
+
         <td><strong>${safe(b.nombre_comercial || "Negocio")}</strong></td>
         <td>${safe(b.estado || "—")}</td>
         <td>
@@ -306,7 +314,7 @@ function renderBusinesses() {
       <tr>
         <td colspan="3">
           <div class="empty-state">
-            La lista de negocios requiere la función de servidor autorizada.
+            No hay negocios disponibles para esta cuenta.
           </div>
         </td>
       </tr>
@@ -322,25 +330,43 @@ async function loadPermissions() {
 
   if (!state.business?.id) return;
 
-  if (state.isPlatformAdmin) {
-    state.permissions = {
-      "empleados.ver": true,
-      "empleados.editar": true,
-      "empleados.asignar_roles": true,
-      ver_inventario: true,
-      gestionar_productos: true,
-      registrar_movimientos: true,
-      ver_historial: true,
-      gestionar_usuarios: true,
-      gestionar_configuracion: true
-    };
-  } else {
-    const keys = [
-      "empleados.ver",
-      "empleados.editar",
-      "empleados.asignar_roles"
-    ];
+  const keys = [
+    "configuracion.ver",
+    "configuracion.editar",
+    "empleados.ver",
+    "empleados.crear",
+    "empleados.editar",
+    "empleados.suspender",
+    "empleados.asignar_roles",
+    "inventario.ver",
+    "inventario.editar",
+    "inventario.movimientos",
+    "caja.ver",
+    "caja.abrir",
+    "caja.cerrar",
+    "caja.movimientos",
+    "compras.ver",
+    "compras.crear",
+    "ventas.ver",
+    "ventas.crear",
+    "ventas.cancelar",
+    "mesas.ver",
+    "mesas.gestionar",
+    "pedidos.ver",
+    "pedidos.gestionar",
+    "entregas.ver",
+    "entregas.asignar",
+    "entregas.actualizar",
+    "finanzas.ver",
+    "finanzas.gestionar",
+    "reportes.ver"
+  ];
 
+  if (state.isPlatformAdmin) {
+    state.permissions = Object.fromEntries(
+      keys.map(key => [key, true])
+    );
+  } else {
     const results = await Promise.all(
       keys.map(async key => {
         try {
@@ -356,25 +382,8 @@ async function loadPermissions() {
     );
 
     state.permissions = Object.fromEntries(
-      keys.map((key, index) => [
-        key,
-        results[index] === true
-      ])
+      keys.map((key, index) => [key, results[index] === true])
     );
-
-    /*
-      Las claves reales de inventario, productos, movimientos,
-      historial y configuración aún no están confirmadas en el
-      diagnóstico recibido. Se mantienen deshabilitadas para no
-      conceder permisos con nombres supuestos.
-    */
-    state.permissions.ver_inventario = false;
-    state.permissions.gestionar_productos = false;
-    state.permissions.registrar_movimientos = false;
-    state.permissions.ver_historial = false;
-    state.permissions.gestionar_configuracion = false;
-    state.permissions.gestionar_usuarios =
-      state.permissions["empleados.ver"] === true;
   }
 
   const canSeeEmployees =
@@ -388,53 +397,27 @@ async function loadPermissions() {
     });
   };
 
-  setHidden(
-    '[data-view="products"]',
-    !(
-      state.permissions.ver_inventario ||
-      state.permissions.gestionar_productos
-    )
-  );
+  const canSeeInventory =
+    state.permissions["inventario.ver"] ||
+    state.permissions["inventario.editar"] ||
+    state.permissions["inventario.movimientos"];
 
-  setHidden(
-    '[data-view="categories"]',
-    !state.permissions.gestionar_productos
-  );
+  setHidden('[data-view="products"]', !canSeeInventory);
+  setHidden('[data-view="categories"]', !state.permissions["inventario.editar"]);
+  setHidden('[data-view="movements"]', !canSeeInventory);
 
-  setHidden(
-    '[data-view="movements"]',
-    !(
-      state.permissions.ver_historial ||
-      state.permissions.registrar_movimientos
-    )
-  );
-
-  setHidden(
-    '[data-view="activity"]',
-    !state.permissions.ver_historial
-  );
-
+  /* No existe todavía una RPC/permiso de auditoría general confirmado. */
+  setHidden('[data-view="activity"]', true);
   setHidden('[data-view="users"]', !canSeeEmployees);
+  setHidden('[data-view="businesses"]', !state.isPlatformAdmin);
 
-  setHidden(
-    '[data-action="new-product"]',
-    !state.permissions.gestionar_productos
-  );
+  setHidden('[data-action="new-product"]', !state.permissions["inventario.editar"]);
+  setHidden('[data-action="new-category"]', !state.permissions["inventario.editar"]);
+  setHidden('[data-action="new-movement"]', !state.permissions["inventario.movimientos"]);
+  setHidden('[data-action="new-user"]', !state.permissions["empleados.asignar_roles"]);
 
-  setHidden(
-    '[data-action="new-category"]',
-    !state.permissions.gestionar_productos
-  );
-
-  setHidden(
-    '[data-action="new-movement"]',
-    !state.permissions.registrar_movimientos
-  );
-
-  setHidden(
-    '[data-action="new-user"]',
-    !state.permissions["empleados.asignar_roles"]
-  );
+  /* El alta de negocios requiere una RPC de plataforma aún no incluida. */
+  setHidden('[data-action="new-business"]', true);
 }
 
 /* =========================================
@@ -446,18 +429,18 @@ async function loadProducts() {
 
   if (!state.business?.id) return;
 
-  if (
-    !state.permissions.ver_inventario &&
-    !state.permissions.gestionar_productos
-  ) {
-    return;
-  }
+  const canRead =
+    state.permissions["inventario.ver"] ||
+    state.permissions["inventario.editar"] ||
+    state.permissions["inventario.movimientos"];
 
-  /*
-    No se consulta bd_productos directamente porque el CRUD
-    directo está bloqueado por la configuración de seguridad.
-    Falta confirmar una RPC autorizada para listar productos.
-  */
+  if (!canRead) return;
+
+  state.products = await queryOrThrow(
+    bdSupabase.rpc("bd_listar_productos", {
+      p_negocio_id: state.business.id
+    })
+  );
 }
 
 async function loadCategories() {
@@ -465,40 +448,47 @@ async function loadCategories() {
 
   if (!state.business?.id) return;
 
-  if (
-    !state.permissions.gestionar_productos &&
-    !state.permissions.ver_inventario
-  ) {
-    return;
-  }
+  const canRead =
+    state.permissions["inventario.ver"] ||
+    state.permissions["inventario.editar"];
 
-  /* Falta confirmar una RPC autorizada para listar categorías. */
+  if (!canRead) return;
+
+  state.categories = await queryOrThrow(
+    bdSupabase.rpc("bd_listar_categorias", {
+      p_negocio_id: state.business.id
+    })
+  );
 }
 
 async function loadMovements() {
   state.movements = [];
 
-  if (
-    !state.business?.id ||
-    !state.permissions.ver_historial
-  ) {
-    return;
-  }
+  if (!state.business?.id) return;
 
-  /* Falta confirmar una RPC autorizada para listar movimientos. */
+  const canRead =
+    state.permissions["inventario.ver"] ||
+    state.permissions["inventario.movimientos"];
+
+  if (!canRead) return;
+
+  const rows = await queryOrThrow(
+    bdSupabase.rpc("bd_listar_movimientos_inventario", {
+      p_negocio_id: state.business.id
+    })
+  );
+
+  state.movements = rows.map(m => ({
+    ...m,
+    tipo: String(m.tipo || "").toLowerCase(),
+    producto: { nombre: m.producto_nombre || "Producto" },
+    usuario: m.usuario_nombre || "Usuario"
+  }));
 }
 
 async function loadActivities() {
+  /* Se conserva vacía hasta disponer de una RPC de auditoría general. */
   state.activities = [];
-
-  if (
-    !state.business?.id ||
-    !state.permissions.ver_historial
-  ) {
-    return;
-  }
-
-  /* Falta confirmar una RPC autorizada para consultar actividad. */
 }
 
 async function loadMembers() {
@@ -604,11 +594,12 @@ function catalogRenderProducts() {
 }
 
 function catalogNewProduct() {
-  requirePermission("gestionar_productos");
-  unavailableOperation("guardar producto del catálogo");
+  requirePermission("inventario.editar");
+  newProduct();
 }
 
 /* =========================================
+
    PANEL DE CONTROL
 ========================================= */
 
@@ -779,7 +770,7 @@ function renderProducts() {
             <td>
               <div class="row-actions">
                 ${
-                  state.permissions.gestionar_productos
+                  state.permissions["inventario.editar"]
                     ? `
                       <button
                         class="small-action"
@@ -790,7 +781,7 @@ function renderProducts() {
                     : ""
                 }
                 ${
-                  state.permissions.registrar_movimientos
+                  state.permissions["inventario.movimientos"]
                     ? `
                       <button
                         class="small-action"
@@ -835,7 +826,7 @@ function renderCategories() {
           ${c.estado === "activo" ? "Activa" : "Inactiva"}
         </span>
         ${
-          state.permissions.gestionar_productos
+          state.permissions["inventario.editar"]
             ? `
               <div style="margin-top:12px">
                 <button
@@ -909,6 +900,7 @@ function renderMovements() {
         <td colspan="7">
           <div class="empty-state">
             No hay movimientos para mostrar.
+
           </div>
         </td>
       </tr>
@@ -1024,27 +1016,23 @@ function openView(name) {
   if (!viewTitles[name]) return;
 
   const permissionByView = {
-    products: [
-      "ver_inventario",
-      "gestionar_productos"
-    ],
-    categories: [
-      "gestionar_productos"
-    ],
-    movements: [
-      "ver_historial",
-      "registrar_movimientos"
-    ],
-    activity: [
-      "ver_historial"
-    ],
-    users: [
-      "empleados.ver",
-      "empleados.editar",
-      "empleados.asignar_roles"
-    ],
+    products: ["inventario.ver", "inventario.editar", "inventario.movimientos"],
+    categories: ["inventario.editar"],
+    movements: ["inventario.ver", "inventario.movimientos"],
+    activity: [],
+    users: ["empleados.ver", "empleados.editar", "empleados.asignar_roles"],
     businesses: []
   };
+
+  if (name === "activity") {
+    notify("La auditoría general aún no tiene una consulta autorizada conectada.", true);
+    return;
+  }
+
+  if (name === "businesses" && !state.isPlatformAdmin) {
+    notify("Esta vista está reservada a la administración de plataforma.", true);
+    return;
+  }
 
   const required = permissionByView[name];
 
@@ -1203,8 +1191,32 @@ function openModal(title, fieldsHTML, onSave, submitText = "Guardar") {
    PRODUCTOS
 ========================================= */
 
+async function saveProduct(values, productId = null) {
+  const datos = {
+    nombre: String(values.nombre || "").trim(),
+    descripcion: String(values.descripcion || "").trim(),
+    sku: String(values.sku || "").trim(),
+    codigo_barras: String(values.codigo_barras || "").trim(),
+    categoria_id: values.categoria_id || null,
+    unidad_medida: String(values.unidad_medida || "pieza").trim(),
+    precio: Number(values.precio || 0),
+    precio_mayoreo: values.precio_mayoreo === "" ? null : Number(values.precio_mayoreo || 0),
+
+    minimo_mayoreo: values.minimo_mayoreo === "" ? null : Number(values.minimo_mayoreo || 0)
+  };
+
+  const { data, error } = await bdSupabase.rpc("bd_guardar_producto", {
+    p_negocio_id: requireBusiness(),
+    p_producto_id: productId,
+    p_datos: datos
+  });
+
+  if (error) throw error;
+  if (!data) throw new Error("El servidor no confirmó el guardado del producto.");
+}
+
 function newProduct() {
-  requirePermission("gestionar_productos");
+  requirePermission("inventario.editar");
 
   const fields = [
     field("nombre", "Nombre del producto", "text", "", {
@@ -1242,14 +1254,14 @@ function newProduct() {
   openModal(
     "Nuevo producto",
     fields,
-    async () => {
-      unavailableOperation("crear producto: falta confirmar la RPC autorizada");
+    async values => {
+      await saveProduct(values, null);
     }
   );
 }
 
 function editProduct(product) {
-  requirePermission("gestionar_productos");
+  requirePermission("inventario.editar");
 
   if (!product) return;
 
@@ -1289,8 +1301,8 @@ function editProduct(product) {
   openModal(
     "Editar producto",
     fields,
-    async () => {
-      unavailableOperation("editar producto: falta confirmar la RPC autorizada");
+    async values => {
+      await saveProduct(values, product.id);
     }
   );
 }
@@ -1299,8 +1311,25 @@ function editProduct(product) {
    CATEGORÍAS
 ========================================= */
 
+async function saveCategory(values, categoryId = null) {
+  const datos = {
+    nombre: String(values.nombre || "").trim(),
+    descripcion: String(values.descripcion || "").trim(),
+    orden: Number(values.orden || 0)
+  };
+
+  const { data, error } = await bdSupabase.rpc("bd_guardar_categoria", {
+    p_negocio_id: requireBusiness(),
+    p_categoria_id: categoryId,
+    p_datos: datos
+  });
+
+  if (error) throw error;
+  if (!data) throw new Error("El servidor no confirmó el guardado de la categoría.");
+}
+
 function newCategory(category = null) {
-  requirePermission("gestionar_productos");
+  requirePermission("inventario.editar");
 
   const fields = [
     field("nombre", "Nombre", "text", category?.nombre || "", {
@@ -1318,12 +1347,8 @@ function newCategory(category = null) {
   openModal(
     category ? "Editar categoría" : "Nueva categoría",
     fields,
-    async () => {
-      unavailableOperation(
-        category
-          ? "editar categoría: falta confirmar la RPC autorizada"
-          : "crear categoría: falta confirmar la RPC autorizada"
-      );
+    async values => {
+      await saveCategory(values, category?.id || null);
     }
   );
 }
@@ -1333,7 +1358,7 @@ function newCategory(category = null) {
 ========================================= */
 
 function newMovement(product = null) {
-  requirePermission("registrar_movimientos");
+  requirePermission("inventario.movimientos");
 
   const products = state.products.map(p => ({
     value: p.id,
@@ -1367,10 +1392,21 @@ function newMovement(product = null) {
   openModal(
     "Registrar movimiento",
     fields,
-    async () => {
-      unavailableOperation(
-        "registrar movimiento de inventario: falta confirmar la RPC autorizada"
+    async values => {
+      const { data, error } = await bdSupabase.rpc(
+        "bd_registrar_movimiento_inventario",
+        {
+          p_negocio_id: requireBusiness(),
+          p_producto_id: values.producto_id,
+          p_tipo: values.tipo,
+          p_cantidad: Number(values.cantidad),
+          p_motivo: String(values.motivo || "").trim() || null,
+          p_referencia: String(values.referencia || "").trim() || null
+        }
       );
+
+      if (error) throw error;
+      if (!data?.id) throw new Error("El servidor no confirmó el movimiento.");
     },
     "Registrar"
   );
@@ -1478,10 +1514,14 @@ async function startApp() {
 
     renderAll();
 
-    notify(
-      "La sesión está activa. La lista de negocios requiere la función autorizada del servidor.",
-      true
-    );
+    if (state.businesses.length > 1 && state.isPlatformAdmin) {
+      openView("businesses");
+      notify("Selecciona el negocio que vas a administrar.");
+    } else if (state.businesses.length > 1) {
+      notify("Selecciona un negocio en el selector superior para continuar.");
+    } else {
+      notify("La sesión está activa, pero no hay negocios asignados a esta cuenta.", true);
+    }
 
     return true;
   }
