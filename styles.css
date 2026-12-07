@@ -1350,3 +1350,159 @@ td strong {
     font-size: 10px;
   }
 }
+
+/* BARRIO ADMINISTRACIÓN | MENÚ DESPLEGABLE Y NAVEGACIÓN */
+
+.app-shell {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+}
+
+.app-shell .sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 1201;
+  width: min(270px, calc(100vw - 42px));
+  max-width: 100%;
+  height: 100vh;
+  min-height: 100vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: transform .22s ease, visibility .22s ease;
+  box-shadow: 12px 0 32px rgba(0, 0, 0, .35);
+}
+
+.app-shell .sidebar.open {
+  transform: translateX(0);
+  visibility: visible;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: rgba(3, 10, 16, .62);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+
+.sidebar-backdrop.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.sidebar-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: 25px;
+  line-height: 1;
+}
+
+.sidebar-brand {
+  padding-right: 46px;
+}
+
+.app-shell .main-area {
+  min-width: 0;
+  width: 100%;
+  margin-left: 0;
+}
+
+.app-shell .topbar {
+  justify-content: flex-start;
+  gap: 13px;
+}
+
+.app-shell .menu-toggle {
+  display: inline-flex;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #18232D;
+  color: var(--ink);
+  font-size: 22px;
+}
+
+.app-back-button {
+  min-height: 38px;
+  flex: 0 0 auto;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #202D38;
+  color: #C1CCD6;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.app-back-button:hover {
+  background: #2B3A47;
+  color: #fff;
+}
+
+.app-back-button[hidden] {
+  display: none !important;
+}
+
+.app-shell .topbar > div:first-of-type {
+  min-width: 0;
+}
+
+.app-shell .topbar-right {
+  margin-left: auto;
+}
+
+body.sidebar-menu-open {
+  overflow: hidden;
+}
+
+@media (max-width: 560px) {
+  .app-shell .topbar {
+    gap: 8px;
+  }
+
+  .app-shell .menu-toggle {
+    flex-basis: 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .app-back-button {
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .sidebar,
+  .sidebar-backdrop {
+    transition: none;
+  }
+}
+
