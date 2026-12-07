@@ -1,5 +1,4 @@
-
-/* BARRIO DIGITAL | CONEXIÓN ÚNICA */
+/* BARRIO DIGITAL | CONEXIÓN ÚNICA SUPABASE */
 "use strict";
 
 const BD_SUPABASE_URL =
@@ -8,7 +7,13 @@ const BD_SUPABASE_URL =
 const BD_SUPABASE_KEY =
   "sb_publishable_EaTIwSrBCov2hLpj-7uCGA_qD-6tu82";
 
-/* Un solo cliente para toda la plataforma */
+if (!window.supabase?.createClient) {
+  throw new Error(
+    "No se cargó Supabase JS. Verifica el script CDN en index.html."
+  );
+}
+
+/* Único cliente y única sesión para toda la plataforma. */
 const bdSupabase = window.supabase.createClient(
   BD_SUPABASE_URL,
   BD_SUPABASE_KEY,
@@ -21,13 +26,9 @@ const bdSupabase = window.supabase.createClient(
   }
 );
 
-/* Compatibilidad con las llamadas anteriores del app.js */
-const bdCatalogosSupabase = bdSupabase;
-
 window.bdSupabase = bdSupabase;
-window.bdCatalogosSupabase = bdSupabase;
 
-/* Usuario actual */
+/* Autenticación única */
 async function bdUsuarioActual() {
   const { data, error } = await bdSupabase.auth.getUser();
 
@@ -36,11 +37,10 @@ async function bdUsuarioActual() {
   return data.user;
 }
 
-/* Iniciar sesión */
 async function bdIniciarSesion(correo, contrasena) {
   const { data, error } = await bdSupabase.auth.signInWithPassword({
-    email: correo,
-    password: contrasena
+    email: String(correo || "").trim(),
+    password: String(contrasena || "")
   });
 
   if (error) throw error;
@@ -48,7 +48,6 @@ async function bdIniciarSesion(correo, contrasena) {
   return data;
 }
 
-/* Cerrar sesión */
 async function bdCerrarSesion() {
   const { error } = await bdSupabase.auth.signOut();
 
@@ -57,31 +56,29 @@ async function bdCerrarSesion() {
   return true;
 }
 
-/* Compatibilidad de autenticación con Catálogos */
-async function bdCatalogosUsuarioActual() {
-  return bdUsuarioActual();
-}
-
-async function bdCatalogosIniciarSesion(correo, contrasena) {
-  return bdIniciarSesion(correo, contrasena);
-}
-
-async function bdCatalogosCerrarSesion() {
-  return bdCerrarSesion();
-}
-
-/* Comprobar administrador general */
-async function bdEsAdminPlataforma() {
-  const { data, error } = await bdSupabase.rpc(
-    "bd_es_administrador_general"
+/* Recuperación de contraseña: utiliza el mismo cliente y proyecto. */
+async function bdSolicitarRecuperacion(correo, redirectTo) {
+  const { data, error } = await bdSupabase.auth.resetPasswordForEmail(
+    String(correo || "").trim(),
+    redirectTo ? { redirectTo } : undefined
   );
 
   if (error) throw error;
 
-  return data === true;
+  return data;
 }
 
-/* Consultar permiso de usuario */
+async function bdActualizarContrasena(contrasena) {
+  const { data, error } = await bdSupabase.auth.updateUser({
+    password: String(contrasena || "")
+  });
+
+  if (error) throw error;
+
+  return data;
+}
+
+/* Permiso granular existente del proyecto. */
 async function bdUsuarioTienePermiso(negocioId, permiso) {
   const { data, error } = await bdSupabase.rpc(
     "bd_usuario_tiene_permiso",
@@ -94,9 +91,4 @@ async function bdUsuarioTienePermiso(negocioId, permiso) {
   if (error) throw error;
 
   return data === true;
-}
-
-/* Compatibilidad con el nombre utilizado anteriormente */
-async function bdPuede(negocioId, permiso) {
-  return bdUsuarioTienePermiso(negocioId, permiso);
 }
