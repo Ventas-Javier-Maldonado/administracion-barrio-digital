@@ -111,12 +111,6 @@ function requirePermission(permission) {
   }
 }
 
-function unavailableOperation(operation) {
-  throw new Error(
-    `La operación "${operation}" todavía no tiene una función de servidor autorizada. No se realizó ningún cambio.`
-  );
-}
-
 /* =========================================
    RECUPERACIÓN DE CONTRASEÑA
 ========================================= */
@@ -298,7 +292,6 @@ function renderBusinesses() {
   body.innerHTML = state.businesses.length
     ? state.businesses.map(b => `
       <tr>
-
         <td><strong>${safe(b.nombre_comercial || "Negocio")}</strong></td>
         <td>${safe(b.estado || "—")}</td>
         <td>
@@ -409,7 +402,7 @@ async function loadPermissions() {
   /* No existe todavía una RPC/permiso de auditoría general confirmado. */
   setHidden('[data-view="activity"]', true);
   setHidden('[data-view="users"]', !canSeeEmployees);
-  setHidden('[data-view="businesses"]', !state.isPlatformAdmin);
+  setHidden('[data-view="businesses"]', state.businesses.length === 0);
 
   setHidden('[data-action="new-product"]', !state.permissions["inventario.editar"]);
   setHidden('[data-action="new-category"]', !state.permissions["inventario.editar"]);
@@ -599,7 +592,6 @@ function catalogNewProduct() {
 }
 
 /* =========================================
-
    PANEL DE CONTROL
 ========================================= */
 
@@ -900,7 +892,6 @@ function renderMovements() {
         <td colspan="7">
           <div class="empty-state">
             No hay movimientos para mostrar.
-
           </div>
         </td>
       </tr>
@@ -1029,10 +1020,6 @@ function openView(name) {
     return;
   }
 
-  if (name === "businesses" && !state.isPlatformAdmin) {
-    notify("Esta vista está reservada a la administración de plataforma.", true);
-    return;
-  }
 
   const required = permissionByView[name];
 
@@ -1201,7 +1188,6 @@ async function saveProduct(values, productId = null) {
     unidad_medida: String(values.unidad_medida || "pieza").trim(),
     precio: Number(values.precio || 0),
     precio_mayoreo: values.precio_mayoreo === "" ? null : Number(values.precio_mayoreo || 0),
-
     minimo_mayoreo: values.minimo_mayoreo === "" ? null : Number(values.minimo_mayoreo || 0)
   };
 
@@ -1419,17 +1405,62 @@ function newMovement(product = null) {
 function newUser() {
   requirePermission("empleados.asignar_roles");
 
-  unavailableOperation(
-    "asignar empleado: falta confirmar la función RPC y sus argumentos"
+  const fields = [
+    field("usuario_id", "ID del usuario ya registrado", "text", "", {
+      required: true,
+      full: true
+    }),
+    field("codigo_personal", "Código de personal", "text", "", {
+      required: true
+    }),
+    field("puesto", "Puesto", "text", ""),
+    field("rol_id", "ID del rol existente", "text", "", {
+      required: true,
+      full: true
+    })
+  ].join("");
+
+  openModal(
+    "Vincular empleado",
+    fields,
+    async values => {
+      const { data, error } = await bdSupabase.rpc(
+        "bd_crear_empleado",
+        {
+          p_negocio_id: requireBusiness(),
+          p_usuario_id: String(values.usuario_id || "").trim(),
+          p_codigo_personal: String(values.codigo_personal || "").trim(),
+          p_puesto: String(values.puesto || "").trim() || null,
+          p_rol_id: String(values.rol_id || "").trim()
+        }
+      );
+
+      if (error) throw error;
+      if (data === false) throw new Error("El servidor no confirmó el alta del empleado.");
+      await refreshAll();
+    },
+    "Vincular empleado"
   );
 }
 
 async function toggleMember(userId, currentState) {
   requirePermission("empleados.editar");
 
-  unavailableOperation(
-    "cambiar estado del empleado: falta confirmar la función RPC y sus argumentos"
+  const nextState = String(currentState || "").toLowerCase() === "activo"
+    ? "inactivo"
+    : "activo";
+
+  const { error } = await bdSupabase.rpc(
+    "bd_cambiar_estado_empleado",
+    {
+      p_negocio_id: requireBusiness(),
+      p_usuario_id: userId,
+      p_estado: nextState
+    }
   );
+
+  if (error) throw error;
+  await refreshAll();
 }
 
 /* =========================================
@@ -1437,14 +1468,7 @@ async function toggleMember(userId, currentState) {
 ========================================= */
 
 function newBusiness() {
-  if (!state.isPlatformAdmin) {
-    notify("Esta operación está reservada a la administración de plataforma.", true);
-    return;
-  }
-
-  unavailableOperation(
-    "crear negocio: falta confirmar la función RPC autorizada"
-  );
+  notify("El alta de negocios se gestiona desde la administración central.", true);
 }
 
 /* =========================================
@@ -1477,7 +1501,7 @@ async function startApp() {
 
   if (!state.user) return false;
 
-  state.isPlatformAdmin = await bdEsAdminPlataforma();
+  state.isPlatformAdmin = false;
 
   if ($("userEmail")) {
     $("userEmail").textContent =
@@ -1491,13 +1515,11 @@ async function startApp() {
 
   if ($("userRole")) {
     $("userRole").textContent =
-      state.isPlatformAdmin
-        ? "Administración de plataforma"
-        : "Cuenta de negocio";
+      "Administración de negocio";
   }
 
   document.querySelectorAll(".platform-only").forEach(el => {
-    el.hidden = !state.isPlatformAdmin;
+    el.hidden = true;
   });
 
   await loadBusinesses();
@@ -1514,10 +1536,7 @@ async function startApp() {
 
     renderAll();
 
-    if (state.businesses.length > 1 && state.isPlatformAdmin) {
-      openView("businesses");
-      notify("Selecciona el negocio que vas a administrar.");
-    } else if (state.businesses.length > 1) {
+    if (state.businesses.length > 1) {
       notify("Selecciona un negocio en el selector superior para continuar.");
     } else {
       notify("La sesión está activa, pero no hay negocios asignados a esta cuenta.", true);
