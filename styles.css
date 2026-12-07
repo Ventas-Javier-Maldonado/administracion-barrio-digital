@@ -1499,6 +1499,8 @@ body.sidebar-menu-open {
     font-size: 10px;
   }
 
+ } 
+
 @media (prefers-reduced-motion: reduce) {
   .app-shell .sidebar,
   .sidebar-backdrop {
