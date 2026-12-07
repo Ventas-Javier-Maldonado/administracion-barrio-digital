@@ -1018,7 +1018,6 @@ function openView(name, options = {}) {
     return;
   }
 
-
   const required = permissionByView[name];
 
   if (
@@ -1516,6 +1515,7 @@ async function startApp() {
 
   if (!state.user) return false;
 
+  /* La cuenta de negocio nunca se convierte aquí en administrador central. */
   state.isPlatformAdmin = false;
 
   if ($("userEmail")) {
@@ -1539,8 +1539,11 @@ async function startApp() {
 
   await loadBusinesses();
 
-  $("loginView").hidden = true;
-  $("appView").hidden = false;
+  if ($("portalView")) $("portalView").hidden = true;
+  if ($("platformAdminView")) $("platformAdminView").hidden = true;
+  if ($("view-expedientes")) $("view-expedientes").hidden = true;
+  if ($("loginView")) $("loginView").hidden = true;
+  if ($("appView")) $("appView").hidden = false;
 
   if (!state.business) {
     openView("dashboard", { replaceHistory: true });
@@ -1810,6 +1813,11 @@ document.addEventListener("click", async event => {
    PORTAL PRINCIPAL
 ========================================= */
 
+function hidePlatformAdminView() {
+  const root = $("platformAdminView");
+  if (root) root.hidden = true;
+}
+
 function showMainPortal(options = {}) {
   if (!options.fromHistory) {
     const portalState = {
@@ -1818,7 +1826,7 @@ function showMainPortal(options = {}) {
       bdModule: "portal"
     };
 
-    if (options.replaceHistory) {
+    if (options.replaceHistory || window.history.state?.bdModule === "admin") {
       window.history.replaceState(portalState, "", window.location.href);
     } else if (window.history.state?.bdPortal) {
       window.history.pushState(portalState, "", window.location.href);
@@ -1829,6 +1837,7 @@ function showMainPortal(options = {}) {
   if ($("loginView")) $("loginView").hidden = true;
   if ($("appView")) $("appView").hidden = true;
   if ($("view-expedientes")) $("view-expedientes").hidden = true;
+  hidePlatformAdminView();
 
   const returnButton = $("returnPortalBtn");
   if (returnButton) returnButton.hidden = true;
@@ -1849,6 +1858,7 @@ function showExpedientes(options = {}) {
   if ($("view-expedientes")) $("view-expedientes").hidden = false;
   if ($("expedienteDetail")) $("expedienteDetail").hidden = true;
   if ($("expedientesBusinessList")) $("expedientesBusinessList").hidden = false;
+  hidePlatformAdminView();
 }
 
 function showProjectLogin() {
@@ -1863,6 +1873,12 @@ function showProjectLogin() {
   if ($("appView")) {
     $("appView").hidden = true;
   }
+
+  if ($("view-expedientes")) {
+    $("view-expedientes").hidden = true;
+  }
+
+  hidePlatformAdminView();
 
   if ($("loginMessage")) {
     $("loginMessage").textContent = "";
@@ -1965,9 +1981,9 @@ function installMainPortal() {
           "administración"
         ].includes(system)
       ) {
-        notify(
-          "El panel central se encuentra en integración."
-        );
+        /* Esta pantalla es una interfaz preliminar, todavía sin validación
+           de identidad central ni operaciones conectadas al servidor. */
+        showPlatformAdmin();
         return;
       }
 
@@ -2003,8 +2019,8 @@ function installMainPortal() {
   if (expedienteBack && !expedienteBack.dataset.bound) {
     expedienteBack.dataset.bound = "true";
     expedienteBack.addEventListener("click", () => {
-      $("expedienteDetail").hidden = true;
-      $("expedientesBusinessList").hidden = false;
+      if ($("expedienteDetail")) $("expedienteDetail").hidden = true;
+      if ($("expedientesBusinessList")) $("expedientesBusinessList").hidden = false;
     });
   }
 
@@ -2026,15 +2042,28 @@ function installMainPortal() {
         continuidad: "Continuidad del proyecto",
         diagnostico: "Diagnóstico"
       };
-      $("expedienteTabContent").innerHTML =
-        `<p class="empty-state">La sección <strong>${safe(labels[tab.dataset.expedienteTab] || "Expediente")}</strong> está diseñada. Su información se conectará después de validar las consultas y permisos correspondientes.</p>`;
+      const content = $("expedienteTabContent");
+      if (content) {
+        content.innerHTML =
+          `<p class="empty-state">La sección <strong>${safe(labels[tab.dataset.expedienteTab] || "Expediente")}</strong> está diseñada. Su información se conectará después de validar las consultas y permisos correspondientes.</p>`;
+      }
     });
   });
 
   window.addEventListener("popstate", event => {
-    if (!( $("view-expedientes") )) return;
+    if (!( $("view-expedientes") )) {
+      if (event.state?.bdPortal && event.state?.bdModule === "admin") {
+        showPlatformAdmin({ fromHistory: true });
+      } else if (event.state?.bdPortal && event.state?.bdModule === "portal") {
+        showMainPortal({ fromHistory: true });
+      }
+      return;
+    }
+
     if (event.state?.bdPortal && event.state?.bdModule === "expedientes") {
       showExpedientes({ fromHistory: true });
+    } else if (event.state?.bdPortal && event.state?.bdModule === "admin") {
+      showPlatformAdmin({ fromHistory: true });
     } else if (event.state?.bdPortal && event.state?.bdModule === "portal") {
       showMainPortal({ fromHistory: true });
     }
@@ -2087,6 +2116,10 @@ async function restoreSession() {
         $("appView").hidden = true;
       }
 
+      if ($("platformAdminView")) {
+        $("platformAdminView").hidden = true;
+      }
+
       if ($("loginView")) {
         $("loginView").hidden = false;
       }
@@ -2122,9 +2155,16 @@ async function restoreSession() {
       $("appView").hidden = true;
     }
 
+    if ($("portalView")) {
+      $("portalView").hidden = true;
+    }
+
     showError("loginMessage", error);
   }
 })();
+
+/* Se eliminó el bloque suelto que intentaba leer `system` fuera del evento
+   del portal y ejecutaba un return fuera de una función. */
 
 /* =========================================
    SERVICE WORKER
@@ -2140,11 +2180,11 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-
 /* =========================================
    ADMINISTRACIÓN CENTRAL DE BARRIO DIGITAL
-   Interfaz inicial: cuatro etapas
-   Sin guardado hasta conectar el servidor
+   Interfaz preliminar: cuatro etapas
+   Sin guardado ni activación hasta conectar
+   autenticación central y operaciones del servidor
 ========================================= */
 
 const platformDraft = {
@@ -2451,6 +2491,13 @@ function platformReadFields() {
 
 function platformField(key, label, type = "text", full = false) {
   const value = safe(platformDraft[key] || "");
+  const required = [
+    "nombre_comercial",
+    "responsable",
+    "correo",
+    "propietario_nombre",
+    "propietario_correo"
+  ].includes(key);
 
   return `
     <div class="pa-field ${full ? "full" : ""}">
@@ -2461,7 +2508,7 @@ function platformField(key, label, type = "text", full = false) {
         type="${type}"
         value="${value}"
         data-pa-field="${key}"
-        ${["nombre_comercial", "responsable", "correo", "propietario_correo"].includes(key) ? "required" : ""}
+        ${required ? "required" : ""}
       >
     </div>
   `;
@@ -2484,7 +2531,7 @@ function platformStageContent() {
           <select id="pa-giro_comercial" data-pa-field="giro_comercial">
             <option value="">Selecciona el giro</option>
             ${["Alimentos y bebidas", "Comercio", "Servicios", "Restaurante", "Dulcería", "Otro"].map(x =>
-              `<option value="${x}" ${platformDraft.giro_comercial === x ? "selected" : ""}>${x}</option>`
+              `<option value="${safe(x)}" ${platformDraft.giro_comercial === x ? "selected" : ""}>${safe(x)}</option>`
             ).join("")}
           </select>
         </div>
@@ -2503,10 +2550,10 @@ function platformStageContent() {
 
   if (platformStage === 2) {
     return `
-      <h2>Permisos y propietario</h2>
+      <h2>Propietario y módulos solicitados</h2>
       <p class="pa-description">
         Identifica a la persona responsable que recibirá el acceso inicial
-        de administración de su negocio.
+        de administración de su negocio. La selección de módulos es preliminar.
       </p>
 
       <div class="pa-fields">
@@ -2515,9 +2562,36 @@ function platformStageContent() {
       </div>
 
       <div class="pa-note">
-        Esta etapa no crea cuentas, no asigna membresías y no solicita
-        contraseñas. La vinculación real se hará mediante una operación
+        Esta etapa no crea cuentas, no asigna membresías, no asigna permisos
+        y no solicita contraseñas. La vinculación real requiere una operación
         autorizada del servidor.
+      </div>
+
+      <h3>Módulos solicitados</h3>
+      <div class="pa-checks">
+        ${[
+          ["catalogos", "Catálogos"],
+          ["inventario", "Inventario"],
+          ["caja_ventas", "Caja y ventas"],
+          ["compras", "Compras"],
+          ["mesas_pedidos", "Mesas y pedidos"],
+          ["entregas", "Entregas"]
+        ].map(([value, label]) => `
+          <label class="pa-check">
+            <input
+              type="checkbox"
+              data-pa-module
+              value="${value}"
+              ${platformDraft.modulos.includes(value) ? "checked" : ""}
+            >
+            <span>${label}</span>
+          </label>
+        `).join("")}
+      </div>
+
+      <div class="pa-note">
+        Estas selecciones solo se conservan en esta pantalla mientras se revisa
+        el alta. No representan contratación, habilitación ni permisos efectivos.
       </div>
     `;
   }
@@ -2527,7 +2601,7 @@ function platformStageContent() {
       ["espacio", "Espacio único disponible y correctamente identificado"],
       ["propietario", "Propietario identificado y validado"],
       ["membresia", "Membresía del propietario prevista"],
-      ["modulos", "Módulos contratados y permisos revisados"],
+      ["modulos", "Módulos solicitados y permisos revisados"],
       ["aislamiento", "Aislamiento entre negocios y seguridad RLS revisados"]
     ];
 
@@ -2570,19 +2644,19 @@ function platformStageContent() {
     ["Domicilio", platformDraft.domicilio],
     ["Propietario", platformDraft.propietario_nombre],
     ["Correo de acceso", platformDraft.propietario_correo],
-    ["Módulos", platformDraft.modulos.join(", ") || "Pendientes de definir"]
+    ["Módulos solicitados", platformDraft.modulos.join(", ") || "Pendientes de definir"]
   ];
 
   return `
-    <h2>Guardar y activar</h2>
+    <h2>Revisión final</h2>
     <p class="pa-description">
-      Revisa la información antes de continuar con la conexión del servidor.
+      Revisa la información antes de conectar las operaciones del servidor.
     </p>
 
     <div class="pa-summary">
       ${entries.map(([label, value]) => `
         <div class="pa-summary-item">
-          <small>${label}</small>
+          <small>${safe(label)}</small>
           <strong>${safe(value || "—")}</strong>
         </div>
       `).join("")}
@@ -2591,9 +2665,9 @@ function platformStageContent() {
     <div class="pa-note">
       <span class="pa-status">Pendiente de conexión</span>
       <p>
-        El registro, expediente, asignación de espacio y activación todavía
-        no se pueden ejecutar desde esta interfaz. No se enviará información
-        ni se marcará el negocio como activo.
+        El registro, expediente, asignación de espacio, creación de cuenta,
+        asignación de permisos y activación todavía no se ejecutan desde esta
+        interfaz. No se enviará información ni se marcará el negocio como activo.
       </p>
     </div>
   `;
@@ -2605,9 +2679,9 @@ function renderPlatformAdmin() {
 
   const steps = [
     "Alta de negocio",
-    "Permisos",
+    "Propietario y módulos",
     "Verificación",
-    "Guardar y activar"
+    "Revisión final"
   ];
 
   root.innerHTML = `
@@ -2645,7 +2719,7 @@ function renderPlatformAdmin() {
           ${
             platformStage < 4
               ? `<button class="pa-primary" type="button" data-pa-action="next">Continuar</button>`
-              : `<button class="pa-primary" type="button" data-pa-action="finish">Conectar guardado</button>`
+              : `<button class="pa-primary" type="button" data-pa-action="finish">Terminar revisión</button>`
           }
         </div>
       </section>
@@ -2653,7 +2727,7 @@ function renderPlatformAdmin() {
   `;
 }
 
-function showPlatformAdmin() {
+function showPlatformAdmin(options = {}) {
   installPlatformAdminStyles();
 
   let root = $("platformAdminView");
@@ -2670,7 +2744,7 @@ function showPlatformAdmin() {
       const action = button.dataset.paAction;
 
       if (action === "exit") {
-        showMainPortal();
+        showMainPortal({ replaceHistory: true });
         return;
       }
 
@@ -2692,8 +2766,18 @@ function showPlatformAdmin() {
         }
 
         if (platformStage === 3) {
-          const checks = Object.values(platformDraft.verificaciones);
-          if (checks.length !== 5 || checks.some(value => value !== true)) {
+          const requiredChecks = [
+            "espacio",
+            "propietario",
+            "membresia",
+            "modulos",
+            "aislamiento"
+          ];
+          const allChecked = requiredChecks.every(
+            key => platformDraft.verificaciones[key] === true
+          );
+
+          if (!allChecked) {
             notify("Completa las cinco revisiones antes de continuar.", true);
             return;
           }
@@ -2706,20 +2790,26 @@ function showPlatformAdmin() {
 
       if (action === "finish") {
         notify(
-          "La interfaz está lista. Falta conectar y verificar las operaciones de guardado y activación del servidor.",
+          "Revisión terminada en pantalla. El alta, guardado y activación siguen pendientes de conexión con el servidor.",
           true
         );
       }
     });
   }
 
-  $("portalView").hidden = true;
-  $("loginView").hidden = true;
-  $("appView").hidden = true;
-  $("view-expedientes").hidden = true;
+  if (!options.fromHistory) {
+    window.history.pushState({
+      ...(window.history.state || {}),
+      bdPortal: true,
+      bdModule: "admin"
+    }, "", window.location.href);
+  }
+
+  if ($("portalView")) $("portalView").hidden = true;
+  if ($("loginView")) $("loginView").hidden = true;
+  if ($("appView")) $("appView").hidden = true;
+  if ($("view-expedientes")) $("view-expedientes").hidden = true;
   root.hidden = false;
 
-  platformStage = 1;
   renderPlatformAdmin();
 }
-
