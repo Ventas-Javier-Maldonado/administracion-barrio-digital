@@ -324,6 +324,11 @@ async function loadPermissions() {
   const keys = [
     "configuracion.ver",
     "configuracion.editar",
+    "catalogos.ver",
+    "catalogos.editar",
+    "catalogos.publicar",
+    "promociones.ver",
+    "promociones.gestionar",
     "empleados.ver",
     "empleados.crear",
     "empleados.editar",
@@ -379,6 +384,7 @@ async function loadPermissions() {
 
   const canSeeEmployees =
     state.permissions["empleados.ver"] === true ||
+    state.permissions["empleados.crear"] === true ||
     state.permissions["empleados.editar"] === true ||
     state.permissions["empleados.asignar_roles"] === true;
 
@@ -397,6 +403,16 @@ async function loadPermissions() {
   setHidden('[data-view="categories"]', !state.permissions["inventario.editar"]);
   setHidden('[data-view="movements"]', !canSeeInventory);
 
+  ensureTenantCatalogView();
+  const canSeeCatalog = [
+    "catalogos.ver",
+    "catalogos.editar",
+    "promociones.ver",
+    "promociones.gestionar"
+  ].some(key => state.permissions[key] === true);
+  const catalogNav = $("tenantCatalogNav");
+  if (catalogNav) catalogNav.hidden = !canSeeCatalog;
+
   /* No existe todavía una RPC/permiso de auditoría general confirmado. */
   setHidden('[data-view="activity"]', true);
   setHidden('[data-view="users"]', !canSeeEmployees);
@@ -405,7 +421,10 @@ async function loadPermissions() {
   setHidden('[data-action="new-product"]', !state.permissions["inventario.editar"]);
   setHidden('[data-action="new-category"]', !state.permissions["inventario.editar"]);
   setHidden('[data-action="new-movement"]', !state.permissions["inventario.movimientos"]);
-  setHidden('[data-action="new-user"]', !state.permissions["empleados.asignar_roles"]);
+  setHidden('[data-action="new-user"]', !(
+    state.permissions["empleados.crear"] === true &&
+    state.permissions["empleados.asignar_roles"] === true
+  ));
 
   /* El alta de negocios requiere una RPC de plataforma aún no incluida. */
   setHidden('[data-action="new-business"]', true);
@@ -998,7 +1017,8 @@ const viewTitles = {
   movements: ["OPERACIÓN", "Movimientos"],
   activity: ["AUDITORÍA", "Actividad"],
   users: ["ACCESOS", "Usuarios y permisos"],
-  businesses: ["PLATAFORMA", "Negocios"]
+  businesses: ["PLATAFORMA", "Negocios"],
+  "tenant-catalog": ["CATÁLOGOS", "Catálogo y promociones"]
 };
 
 function openView(name, options = {}) {
@@ -1009,8 +1029,9 @@ function openView(name, options = {}) {
     categories: ["inventario.editar"],
     movements: ["inventario.ver", "inventario.movimientos"],
     activity: [],
-    users: ["empleados.ver", "empleados.editar", "empleados.asignar_roles"],
-    businesses: []
+    users: ["empleados.ver", "empleados.crear", "empleados.editar", "empleados.asignar_roles"],
+    businesses: [],
+    "tenant-catalog": ["catalogos.ver", "catalogos.editar", "promociones.ver", "promociones.gestionar"]
   };
 
   if (name === "activity") {
@@ -1068,6 +1089,12 @@ function openView(name, options = {}) {
   if (backButton) backButton.hidden = name === "dashboard";
 
   closeSidebarMenu();
+
+  if (name === "tenant-catalog") {
+    tenantCatalogLoad().catch(error => {
+      notify(error.message || "No fue posible cargar el catálogo.", true);
+    });
+  }
 }
 
 /* =========================================
@@ -1416,8 +1443,18 @@ function newMovement(product = null) {
    EMPLEADOS
 ========================================= */
 
-function newUser() {
+async function newUser() {
+  requirePermission("empleados.crear");
   requirePermission("empleados.asignar_roles");
+
+  const { data: roles, error: rolesError } = await bdSupabase.rpc(
+    "bd_listar_roles_disponibles",
+    { p_negocio_id: requireBusiness() }
+  );
+  if (rolesError) throw rolesError;
+  if (!Array.isArray(roles) || !roles.length) {
+    throw new Error("No hay roles que puedas asignar con tus permisos actuales.");
+  }
 
   const fields = [
     field("usuario_id", "ID del usuario ya registrado", "text", "", {
@@ -1428,9 +1465,13 @@ function newUser() {
       required: true
     }),
     field("puesto", "Puesto", "text", ""),
-    field("rol_id", "ID del rol existente", "text", "", {
+    field("rol_id", "Rol del empleado", "select", "", {
       required: true,
-      full: true
+      full: true,
+      choices: roles.map(role => ({
+        value: role.id,
+        label: `${role.nombre} · ${role.permisos} permisos`
+      }))
     })
   ].join("");
 
@@ -1549,6 +1590,7 @@ async function startApp() {
 
   if ($("portalView")) $("portalView").hidden = true;
   if ($("platformAdminView")) $("platformAdminView").hidden = true;
+  if ($("platformCatalogsView")) $("platformCatalogsView").hidden = true;
   if ($("view-expedientes")) $("view-expedientes").hidden = true;
   if ($("loginView")) $("loginView").hidden = true;
   if ($("appView")) $("appView").hidden = false;
@@ -1795,7 +1837,7 @@ document.addEventListener("click", async event => {
     }
 
     if (action === "new-user") {
-      newUser();
+      await newUser();
     }
 
     if (action === "new-business") {
@@ -3365,6 +3407,535 @@ async function platformCatalogHandleSubmit(form) {
     }
   } finally {
     if (submit && submit.isConnected) submit.disabled = false;
+  }
+}
+
+/* =========================================
+   CATÁLOGO DEL NEGOCIO: PROPIETARIO Y ENCARGADOS
+========================================= */
+
+let tenantCatalogPanel = null;
+let tenantCatalogTab = "products";
+let tenantCatalogSearch = "";
+
+function ensureTenantCatalogView() {
+  const nav = document.querySelector(".nav-menu");
+  const main = document.querySelector(".main-area");
+  if (!nav || !main) return null;
+
+  let navButton = $("tenantCatalogNav");
+  if (!navButton) {
+    navButton = document.createElement("button");
+    navButton.id = "tenantCatalogNav";
+    navButton.type = "button";
+    navButton.className = "nav-item";
+    navButton.dataset.view = "tenant-catalog";
+    navButton.textContent = "Catálogo y promociones";
+    const anchor = nav.querySelector('[data-view="categories"]');
+    if (anchor) anchor.insertAdjacentElement("afterend", navButton);
+    else nav.appendChild(navButton);
+  }
+
+  let view = $("view-tenant-catalog");
+  if (!view) {
+    view = document.createElement("section");
+    view.id = "view-tenant-catalog";
+    view.className = "view";
+    view.hidden = true;
+    main.appendChild(view);
+    view.addEventListener("click", event => {
+      const tab = event.target.closest("[data-tc-tab]");
+      if (tab) {
+        tenantCatalogTab = tab.dataset.tcTab;
+        renderTenantCatalogView();
+        return;
+      }
+      const action = event.target.closest("[data-tc-action]");
+      if (!action) return;
+      tenantCatalogHandleAction(action.dataset.tcAction, action.dataset.id || "")
+        .catch(error => notify(error.message || "No se pudo completar la operación.", true));
+    });
+    view.addEventListener("submit", event => {
+      const form = event.target.closest("form[data-tc-form]");
+      if (!form) return;
+      event.preventDefault();
+      tenantCatalogHandleSubmit(form)
+        .catch(error => notify(error.message || "No se pudieron guardar los cambios.", true));
+    });
+  }
+
+  return view;
+}
+
+function installTenantCatalogStyles() {
+  if ($("tenantCatalogStyles")) return;
+  const style = document.createElement("style");
+  style.id = "tenantCatalogStyles";
+  style.textContent = `
+    #view-tenant-catalog { color:var(--ink); }
+    #sidebar .nav-menu { min-height:0; overflow-y:auto; }
+    .tc-wrap { display:grid; gap:16px; }
+    .tc-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+    .tc-head h2 { margin:0; font-size:21px; }
+    .tc-head p { margin:5px 0 0; color:var(--muted); }
+    .tc-tabs { display:flex; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); padding-bottom:10px; }
+    .tc-tab { min-height:38px; padding:8px 13px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--muted); }
+    .tc-tab.active { background:#143e4e; border-color:#1b7282; color:#fff; }
+    .tc-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+    .tc-stat { padding:14px; border:1px solid var(--line); border-radius:11px; background:var(--surface); }
+    .tc-stat span { display:block; color:var(--muted); font-size:11px; }
+    .tc-stat strong { display:block; margin-top:6px; font-size:22px; }
+    .tc-panel { min-width:0; padding:17px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+    .tc-panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:13px; }
+    .tc-panel-head h3 { margin:0; font-size:16px; }
+    .tc-panel-head p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+    .tc-button { min-height:36px; padding:8px 12px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:#202f3b; font:inherit; font-size:12px; font-weight:650; }
+    .tc-button.primary { background:#07566a; border-color:#0a7182; color:#fff; }
+    .tc-button.danger { color:#ffb4b8; border-color:#694048; background:#321e25; }
+    .tc-button:disabled { opacity:.45; cursor:not-allowed; }
+    .tc-search { width:min(100%,350px); min-height:38px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:#111b23; }
+    .tc-table-wrap { width:100%; overflow:auto; border:1px solid var(--line); border-radius:9px; }
+    .tc-table { width:100%; min-width:760px; border-collapse:collapse; font-size:12px; }
+    .tc-table th,.tc-table td { padding:10px 11px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+    .tc-table th { color:var(--muted); background:#14202a; font-size:10px; text-transform:uppercase; letter-spacing:.06em; }
+    .tc-table tr:last-child td { border-bottom:0; }
+    .tc-actions { display:flex; flex-wrap:wrap; gap:6px; }
+    .tc-actions .tc-button { min-height:30px; padding:5px 8px; font-size:11px; }
+    .tc-pill { display:inline-block; padding:4px 8px; border-radius:30px; background:#293744; color:#c8d3df; font-size:10px; font-weight:700; }
+    .tc-pill.good { background:#123c32; color:#82d4b3; }
+    .tc-pill.warn { background:#46371d; color:#e3bd6f; }
+    .tc-pill.bad { background:#48282c; color:#ffb1b6; }
+    .tc-form { margin:14px 0; padding:15px; border:1px solid #385064; border-radius:10px; background:#121e28; }
+    .tc-form[hidden] { display:none; }
+    .tc-form h4 { margin:0 0 13px; font-size:15px; }
+    .tc-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .tc-field { display:flex; min-width:0; flex-direction:column; gap:6px; color:var(--ink); font-size:12px; font-weight:650; }
+    .tc-field.full { grid-column:1/-1; }
+    .tc-field input,.tc-field select,.tc-field textarea { width:100%; min-height:38px; padding:8px 10px; border:1px solid #3b4b59; border-radius:7px; color:var(--ink); background:#0e1820; font:inherit; font-weight:400; }
+    .tc-field textarea { min-height:72px; resize:vertical; }
+    .tc-check { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:12px; }
+    .tc-form-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:13px; }
+    .tc-photo-grid { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    .tc-photo { position:relative; width:92px; height:92px; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#0d171f; }
+    .tc-photo img { width:100%; height:100%; object-fit:cover; }
+    .tc-photo button { position:absolute; top:4px; right:4px; width:24px; height:24px; border:0; border-radius:50%; color:white; background:#8d343b; }
+    .tc-photo small { position:absolute; bottom:0; left:0; right:0; padding:3px; background:#000b; color:#fff; font-size:9px; text-align:center; }
+    .tc-empty { padding:22px; border:1px dashed #415365; border-radius:9px; color:var(--muted); text-align:center; }
+    .tc-help { color:var(--muted); font-size:11px; line-height:1.5; }
+    .tc-inline-check { display:flex; align-items:center; gap:8px; margin-top:10px; }
+    @media(max-width:780px) { .tc-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:600px) { .tc-grid { grid-template-columns:1fr; } .tc-field.full { grid-column:auto; } .tc-panel { padding:13px; } .tc-stats .tc-stat strong { font-size:19px; } }
+  `;
+  document.head.appendChild(style);
+}
+
+function tenantCatalogFormatMoney(value, currency) {
+  try {
+    return new Intl.NumberFormat("es-MX", { style:"currency", currency:currency || "MXN" }).format(Number(value || 0));
+  } catch (_) {
+    return `${Number(value || 0).toFixed(2)} ${safe(currency || "MXN")}`;
+  }
+}
+
+function tenantCatalogSlug(value) {
+  return String(value || "catalogo").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "catalogo";
+}
+
+function tenantCatalogLocalDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = number => String(number).padStart(2,"0");
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function tenantCatalogHas(permission) {
+  return state.permissions[permission] === true;
+}
+
+async function tenantCatalogLoad() {
+  const view = ensureTenantCatalogView();
+  installTenantCatalogStyles();
+  if (!state.business?.id) {
+    view.innerHTML = `<div class="tc-empty">Selecciona primero un negocio autorizado.</div>`;
+    return;
+  }
+
+  view.innerHTML = `<div class="tc-empty">Cargando los datos del catálogo de ${safe(state.business.nombre_comercial || "tu negocio")}…</div>`;
+
+  const { data, error } = await bdSupabase.rpc("bd_catalogo_obtener_panel", {
+    p_negocio_id: state.business.id
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error("El servidor no confirmó los datos del catálogo.");
+  tenantCatalogPanel = data;
+
+  const imageJobs = [];
+  for (const product of tenantCatalogPanel.productos || []) {
+    for (const photo of product.imagenes || []) {
+      imageJobs.push((async () => {
+        const { data: signed, error: signedError } = await bdSupabase.storage
+          .from("bd-catalogos")
+          .createSignedUrl(photo.ruta_storage, 3600);
+        photo.url = signedError ? "" : signed?.signedUrl || "";
+      })());
+    }
+  }
+  await Promise.all(imageJobs);
+
+  const tabs = [];
+  if (tenantCatalogHas("catalogos.ver") || tenantCatalogHas("catalogos.editar")) tabs.push("products","categories");
+  if (tenantCatalogHas("promociones.ver") || tenantCatalogHas("promociones.gestionar")) tabs.push("promotions");
+  if (tenantCatalogHas("catalogos.editar")) tabs.push("settings");
+  if (!tabs.includes(tenantCatalogTab)) tenantCatalogTab = tabs[0] || "products";
+  renderTenantCatalogView();
+}
+
+function renderTenantCatalogView() {
+  const view = ensureTenantCatalogView();
+  if (!view || !tenantCatalogPanel) return;
+  const panel = tenantCatalogPanel;
+  const business = panel.negocio || state.business || {};
+  const catalog = panel.catalogo || {
+    nombre: business.nombre_comercial || "",
+    slug: `${tenantCatalogSlug(business.nombre_comercial)}-${String(business.id || "").slice(0,6)}`,
+    descripcion: "",
+    moneda: "MXN",
+    mostrar_precios: true,
+    estado: "borrador"
+  };
+  const products = panel.productos || [];
+  const categories = panel.categorias || [];
+  const promotions = panel.promociones || [];
+  const canEdit = tenantCatalogHas("catalogos.editar");
+  const canPublish = tenantCatalogHas("catalogos.publicar");
+  const canPromote = tenantCatalogHas("promociones.gestionar");
+  const tabs = [];
+  if (tenantCatalogHas("catalogos.ver") || canEdit) tabs.push(["products","Productos"],["categories","Categorías"]);
+  if (tenantCatalogHas("promociones.ver") || canPromote) tabs.push(["promotions","Promociones"]);
+  if (canEdit) tabs.push(["settings","Configuración"]);
+
+  let content = "";
+  if (tenantCatalogTab === "products") {
+    const query = tenantCatalogSearch.trim().toLocaleLowerCase("es-MX");
+    const filtered = products.filter(product => [product.nombre,product.sku,product.codigo_barras,product.descripcion]
+      .some(value => String(value || "").toLocaleLowerCase("es-MX").includes(query)));
+    content = `
+      <section class="tc-panel">
+        <div class="tc-panel-head"><div><h3>Productos</h3><p>Precios, descripciones, disponibilidad y fotografías.</p></div>
+          <div class="tc-actions"><input id="tcProductSearch" class="tc-search" type="search" placeholder="Buscar producto" value="${safe(tenantCatalogSearch)}">${canEdit ? `<button class="tc-button primary" type="button" data-tc-action="product-new">Agregar producto</button>` : ""}</div>
+        </div>
+        ${canEdit ? `<form id="tcProductForm" class="tc-form" data-tc-form="product" hidden>
+          <h4 id="tcProductFormTitle">Nuevo producto</h4>
+          <div class="tc-grid">
+            <label class="tc-field">Nombre<input name="nombre" maxlength="180" required></label>
+            <label class="tc-field">Categoría<select name="categoria_id"><option value="">Sin categoría</option>${categories.filter(c=>c.estado==="activa").map(c=>`<option value="${safe(c.id)}">${safe(c.nombre)}</option>`).join("")}</select></label>
+            <label class="tc-field">Precio menudeo<input name="precio" type="number" min="0" step="0.01" value="0" required></label>
+            <label class="tc-field">Precio mayoreo<input name="precio_mayoreo" type="number" min="0" step="0.01"></label>
+            <label class="tc-field">Mínimo mayoreo<input name="minimo_mayoreo" type="number" min="1" step="1"></label>
+            <label class="tc-field">Unidad de medida<input name="unidad_medida" maxlength="40" value="pieza"></label>
+            <label class="tc-field">SKU<input name="sku" maxlength="80"></label>
+            <label class="tc-field">Código de barras<input name="codigo_barras" maxlength="80"></label>
+            <label class="tc-field full">Descripción<textarea name="descripcion" maxlength="2000"></textarea></label>
+            <label class="tc-field full">Fotografías (JPG, PNG o WEBP; máximo 8 MB cada una)<input name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small class="tc-help">Las fotos se guardan en almacenamiento privado y solo el negocio autorizado puede administrarlas.</small></label>
+            <label class="tc-field full">Texto alternativo para las fotos<input name="texto_alternativo" maxlength="180" placeholder="Describe brevemente la fotografía"></label>
+          </div>
+          <div class="tc-form-actions"><button class="tc-button primary" type="submit">Guardar producto</button><button class="tc-button" type="button" data-tc-action="product-cancel">Cancelar</button></div>
+        </form>` : ""}
+        <div class="tc-table-wrap"><table class="tc-table"><thead><tr><th>Producto</th><th>Precio</th><th>Mayoreo</th><th>Categoría</th><th>Fotos</th><th>Publicación</th><th>Acciones</th></tr></thead><tbody>
+          ${filtered.length ? filtered.map(product => `
+            <tr>
+              <td><strong>${safe(product.nombre)}</strong><br><small>${safe(product.descripcion || "Sin descripción")}</small><br><small>${safe(product.sku || "Sin SKU")} · ${safe(product.unidad_medida || "pieza")}</small>
+                ${(product.imagenes || []).length ? `<div class="tc-photo-grid">${product.imagenes.map(photo=>`<div class="tc-photo">${photo.url ? `<img src="${safe(photo.url)}" alt="${safe(photo.texto_alternativo || product.nombre)}">` : ""}${canEdit ? `<button type="button" data-tc-action="photo-delete" data-id="${safe(photo.id)}" aria-label="Eliminar fotografía">×</button>` : ""}${photo.es_principal ? `<small>Principal</small>` : ""}</div>`).join("")}</div>` : ""}
+              </td>
+              <td>${tenantCatalogFormatMoney(product.precio,catalog.moneda)}</td>
+              <td>${product.precio_mayoreo == null ? "—" : `${tenantCatalogFormatMoney(product.precio_mayoreo,catalog.moneda)}<br><small>Desde ${safe(product.minimo_mayoreo || "—")}</small>`}</td>
+              <td>${safe(product.categoria_nombre || "—")}</td>
+              <td>${(product.imagenes || []).length}</td>
+              <td><span class="tc-pill ${product.publicado ? "good" : "warn"}">${product.publicado ? "Publicado" : "Oculto"}</span><br><span class="tc-pill ${product.estado === "activo" ? "good" : "bad"}">${safe(product.estado)}</span></td>
+              <td><div class="tc-actions">${canEdit ? `<button class="tc-button" type="button" data-tc-action="product-edit" data-id="${safe(product.id)}">Editar</button><button class="tc-button" type="button" data-tc-action="product-state" data-id="${safe(product.id)}">${product.estado === "activo" ? "Desactivar" : "Activar"}</button>` : ""}${canPublish ? `<button class="tc-button" type="button" data-tc-action="product-publish" data-id="${safe(product.id)}">${product.publicado ? "Ocultar" : "Publicar"}</button>` : ""}</div></td>
+            </tr>
+          `).join("") : `<tr><td colspan="7"><div class="tc-empty">${products.length ? "No hay productos que coincidan con la búsqueda." : "Todavía no hay productos en el catálogo."}</div></td></tr>`}
+        </tbody></table></div>
+      </section>`;
+  } else if (tenantCatalogTab === "categories") {
+    content = `
+      <section class="tc-panel">
+        <div class="tc-panel-head"><div><h3>Categorías</h3><p>Organiza los productos que aparecen en el menú.</p></div>${canEdit ? `<button class="tc-button primary" type="button" data-tc-action="category-new">Agregar categoría</button>` : ""}</div>
+        ${canEdit ? `<form id="tcCategoryForm" class="tc-form" data-tc-form="category" hidden><h4 id="tcCategoryFormTitle">Nueva categoría</h4><div class="tc-grid">
+          <label class="tc-field">Nombre<input name="nombre" required maxlength="120"></label>
+          <label class="tc-field">Orden<input name="orden" type="number" min="0" step="1" value="0"></label>
+          <label class="tc-field full">Descripción<textarea name="descripcion" maxlength="500"></textarea></label>
+        </div><div class="tc-form-actions"><button class="tc-button primary" type="submit">Guardar categoría</button><button class="tc-button" type="button" data-tc-action="category-cancel">Cancelar</button></div></form>` : ""}
+        <div class="tc-table-wrap"><table class="tc-table"><thead><tr><th>Categoría</th><th>Descripción</th><th>Productos</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+          ${categories.length ? categories.map(category=>`<tr><td><strong>${safe(category.nombre)}</strong></td><td>${safe(category.descripcion || "—")}</td><td>${safe(category.productos || 0)}</td><td><span class="tc-pill ${category.estado === "activa" ? "good" : "bad"}">${safe(category.estado)}</span></td><td>${canEdit ? `<div class="tc-actions"><button class="tc-button" type="button" data-tc-action="category-edit" data-id="${safe(category.id)}">Editar</button><button class="tc-button" type="button" data-tc-action="category-state" data-id="${safe(category.id)}">${category.estado === "activa" ? "Desactivar" : "Activar"}</button></div>` : "Solo lectura"}</td></tr>`).join("") : `<tr><td colspan="5"><div class="tc-empty">Todavía no hay categorías.</div></td></tr>`}
+        </tbody></table></div>
+      </section>`;
+  } else if (tenantCatalogTab === "promotions") {
+    content = `
+      <section class="tc-panel">
+        <div class="tc-panel-head"><div><h3>Promociones</h3><p>Crea descuentos, precios especiales y campañas por periodo.</p></div>${canPromote ? `<button class="tc-button primary" type="button" data-tc-action="promo-new">Nueva promoción</button>` : ""}</div>
+        ${canPromote ? `<form id="tcPromoForm" class="tc-form" data-tc-form="promotion" hidden><h4 id="tcPromoFormTitle">Nueva promoción</h4><div class="tc-grid">
+          <label class="tc-field">Código<input name="codigo" required maxlength="80" placeholder="EJ. VERANO10"></label>
+          <label class="tc-field">Nombre<input name="nombre" required maxlength="180"></label>
+          <label class="tc-field">Tipo<select name="tipo_promocion"><option value="porcentaje">Descuento porcentual</option><option value="monto_fijo">Descuento de monto fijo</option><option value="precio_especial">Precio especial</option><option value="dos_por_uno">2 por 1</option><option value="paquete">Paquete</option><option value="envio_gratis">Envío gratis</option></select></label>
+          <label class="tc-field">Valor<input name="valor" type="number" min="0.01" step="0.01"></label>
+          <label class="tc-field">Compra mínima<input name="compra_minima" type="number" min="0" step="0.01" value="0"></label>
+          <label class="tc-field">Descuento máximo<input name="descuento_maximo" type="number" min="0.01" step="0.01"></label>
+          <label class="tc-field">Fecha y hora de inicio<input name="fecha_inicio" type="datetime-local" required></label>
+          <label class="tc-field">Fecha y hora de fin<input name="fecha_fin" type="datetime-local" required></label>
+          <label class="tc-field">Límite de usos totales<input name="limite_usos_total" type="number" min="1" step="1"></label>
+          <label class="tc-field">Límite por cliente<input name="limite_usos_cliente" type="number" min="1" step="1"></label>
+          <label class="tc-field full">Productos incluidos<select name="productos" multiple size="5">${products.map(product=>`<option value="${safe(product.id)}">${safe(product.nombre)}</option>`).join("")}</select><small class="tc-help">Deja vacío para aplicar la promoción a todo el catálogo, según las reglas del punto de venta.</small></label>
+          <label class="tc-field full">Descripción<textarea name="descripcion" maxlength="1200"></textarea></label>
+          <label class="tc-check"><input name="combinable" type="checkbox"> Se puede combinar con otras promociones</label>
+          <label class="tc-field">Estado<select name="estado"><option value="borrador">Borrador</option><option value="programada">Programada</option><option value="activa">Activa</option><option value="pausada">Pausada</option></select></label>
+        </div><div class="tc-form-actions"><button class="tc-button primary" type="submit">Guardar promoción</button><button class="tc-button" type="button" data-tc-action="promo-cancel">Cancelar</button></div></form>` : ""}
+        <div class="tc-table-wrap"><table class="tc-table"><thead><tr><th>Promoción</th><th>Tipo y valor</th><th>Vigencia</th><th>Usos</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+          ${promotions.length ? promotions.map(promo=>`<tr><td><strong>${safe(promo.nombre)}</strong><br><small>${safe(promo.codigo)}</small><br><small>${safe(promo.descripcion || "")}</small></td><td>${safe(promo.tipo_promocion)}<br>${promo.valor == null ? "—" : safe(promo.valor)}</td><td>${dateTime(promo.fecha_inicio)}<br>${dateTime(promo.fecha_fin)}</td><td>${safe(promo.usos_realizados || 0)}${promo.limite_usos_total ? ` / ${safe(promo.limite_usos_total)}` : ""}</td><td><span class="tc-pill ${promo.estado === "activa" ? "good" : promo.estado === "cancelada" ? "bad" : "warn"}">${safe(promo.estado)}</span></td><td>${canPromote ? `<div class="tc-actions"><button class="tc-button" type="button" data-tc-action="promo-edit" data-id="${safe(promo.id)}">Editar</button><button class="tc-button" type="button" data-tc-action="promo-state" data-id="${safe(promo.id)}">${promo.estado === "activa" ? "Pausar" : "Activar"}</button></div>` : "Solo lectura"}</td></tr>`).join("") : `<tr><td colspan="6"><div class="tc-empty">Todavía no hay promociones creadas.</div></td></tr>`}
+        </tbody></table></div>
+      </section>`;
+  } else {
+    content = `
+      <section class="tc-panel"><div class="tc-panel-head"><div><h3>Configuración del catálogo</h3><p>Información que identifica el catálogo visible para los clientes.</p></div><span class="tc-pill ${catalog.estado === "publicado" ? "good" : "warn"}">${safe(catalog.estado || "borrador")}</span></div>
+        <form class="tc-form" data-tc-form="settings"><div class="tc-grid">
+          <label class="tc-field">Nombre del catálogo<input name="nombre" maxlength="120" required value="${safe(catalog.nombre)}"></label>
+          <label class="tc-field">Enlace / slug<input name="slug" maxlength="100" pattern="[a-z0-9]+(-[a-z0-9]+)*" required value="${safe(catalog.slug)}"></label>
+          <label class="tc-field">Moneda<select name="moneda"><option value="MXN" ${catalog.moneda === "MXN" ? "selected" : ""}>MXN · Peso mexicano</option><option value="USD" ${catalog.moneda === "USD" ? "selected" : ""}>USD · Dólar estadounidense</option><option value="CAD" ${catalog.moneda === "CAD" ? "selected" : ""}>CAD · Dólar canadiense</option></select></label>
+          ${canPublish ? `<label class="tc-field">Publicación<select name="estado"><option value="borrador" ${catalog.estado === "borrador" ? "selected" : ""}>Borrador</option><option value="publicado" ${catalog.estado === "publicado" ? "selected" : ""}>Publicado</option><option value="suspendido" ${catalog.estado === "suspendido" ? "selected" : ""}>Suspendido</option></select></label>` : `<input name="estado" type="hidden" value="borrador"><p class="tc-help">Tu rol puede editar contenido, pero no cambiar la publicación general del catálogo.</p>`}
+          <label class="tc-field full">Descripción<textarea name="descripcion" maxlength="1000">${safe(catalog.descripcion || "")}</textarea></label>
+          <label class="tc-check"><input name="mostrar_precios" type="checkbox" ${catalog.mostrar_precios ? "checked" : ""}> Mostrar precios al cliente</label>
+        </div><div class="tc-form-actions"><button class="tc-button primary" type="submit">Guardar configuración</button></div></form>
+      </section>`;
+  }
+
+  const activeProducts = products.filter(p=>p.estado === "activo").length;
+  const publishedProducts = products.filter(p=>p.estado === "activo" && p.publicado).length;
+  view.innerHTML = `
+    <div class="tc-wrap">
+      <header class="tc-head"><div><p class="eyebrow">ADMINISTRACIÓN DEL NEGOCIO</p><h2>Catálogo y promociones</h2><p>${safe(business.nombre_comercial || "Negocio")} · Los cambios se guardan en este negocio.</p></div><button class="tc-button" type="button" data-tc-action="refresh">Actualizar datos</button></header>
+      <div class="tc-stats"><article class="tc-stat"><span>Productos</span><strong>${products.length}</strong></article><article class="tc-stat"><span>Productos activos</span><strong>${activeProducts}</strong></article><article class="tc-stat"><span>Productos publicados</span><strong>${publishedProducts}</strong></article><article class="tc-stat"><span>Promociones activas</span><strong>${promotions.filter(p=>p.estado === "activa").length}</strong></article></div>
+      <nav class="tc-tabs" aria-label="Secciones del catálogo">${tabs.map(([key,label])=>`<button class="tc-tab ${tenantCatalogTab === key ? "active" : ""}" type="button" data-tc-tab="${key}">${label}</button>`).join("")}</nav>
+      ${content}
+    </div>`;
+
+  const search = $("tcProductSearch");
+  if (search) search.addEventListener("input", () => {
+    tenantCatalogSearch = search.value;
+    const position = search.selectionStart;
+    renderTenantCatalogView();
+    const next = $("tcProductSearch");
+    if (next) { next.focus(); next.setSelectionRange(position,position); }
+  });
+}
+
+function tenantCatalogSetFormValues(form, object, fields) {
+  for (const key of fields) {
+    const input = form.elements.namedItem(key);
+    if (input) input.value = object[key] ?? "";
+  }
+}
+
+async function tenantCatalogHandleAction(action, id) {
+  const products = tenantCatalogPanel?.productos || [];
+  const categories = tenantCatalogPanel?.categorias || [];
+  const promotions = tenantCatalogPanel?.promociones || [];
+
+  if (action === "refresh") {
+    await tenantCatalogLoad();
+    notify("Catálogo actualizado.");
+    return;
+  }
+
+  if (action === "product-new" || action === "product-edit") {
+    const form = $("tcProductForm");
+    if (!form) return;
+    form.reset(); form.dataset.id = "";
+    form.elements.namedItem("unidad_medida").value = "pieza";
+    form.elements.namedItem("precio").value = "0";
+    $("tcProductFormTitle").textContent = action === "product-edit" ? "Editar producto" : "Nuevo producto";
+    if (action === "product-edit") {
+      const product = products.find(item=>item.id===id);
+      if (!product) throw new Error("No se encontró el producto.");
+      form.dataset.id = product.id;
+      tenantCatalogSetFormValues(form,product,["nombre","categoria_id","precio","precio_mayoreo","minimo_mayoreo","unidad_medida","sku","codigo_barras","descripcion"]);
+    }
+    form.hidden = false; form.scrollIntoView({behavior:"smooth",block:"start"});
+    return;
+  }
+  if (action === "product-cancel") { const form=$("tcProductForm"); if(form){form.reset();form.hidden=true;} return; }
+
+  if (action === "product-publish") {
+    const product = products.find(item=>item.id===id);
+    if (!product) throw new Error("No se encontró el producto.");
+    const next = !product.publicado;
+    if (!confirm(`${next ? "¿Publicar" : "¿Ocultar"} ${product.nombre}?`)) return;
+    const {error} = await bdSupabase.rpc("bd_catalogo_producto_publicacion",{p_negocio_id:state.business.id,p_producto_id:id,p_publicado:next});
+    if(error) throw error;
+    await tenantCatalogLoad(); notify(next ? "Producto publicado." : "Producto ocultado."); return;
+  }
+  if (action === "product-state") {
+    const product = products.find(item=>item.id===id);
+    if (!product) throw new Error("No se encontró el producto.");
+    const next = product.estado === "activo" ? "inactivo" : "activo";
+    if (!confirm(`${next === "activo" ? "¿Activar" : "¿Desactivar"} ${product.nombre}?${next === "inactivo" ? " Se ocultará del catálogo." : ""}`)) return;
+    const {error} = await bdSupabase.rpc("bd_catalogo_producto_estado",{p_negocio_id:state.business.id,p_producto_id:id,p_estado:next});
+    if(error) throw error;
+    await tenantCatalogLoad(); notify(next === "activo" ? "Producto activado." : "Producto desactivado y ocultado."); return;
+  }
+  if (action === "photo-delete") {
+    if (!confirm("¿Eliminar esta fotografía del producto?")) return;
+    const {data:path,error}=await bdSupabase.rpc("bd_catalogo_imagen_eliminar",{p_negocio_id:state.business.id,p_imagen_id:id});
+    if(error) throw error;
+    if(path){ const {error:storageError}=await bdSupabase.storage.from("bd-catalogos").remove([path]); if(storageError) console.warn("No se pudo retirar el archivo físico:",storageError); }
+    await tenantCatalogLoad(); notify("Fotografía retirada."); return;
+  }
+
+  if (action === "category-new" || action === "category-edit") {
+    const form=$("tcCategoryForm"); if(!form) return;
+    form.reset(); form.dataset.id=""; form.elements.namedItem("orden").value="0";
+    $("tcCategoryFormTitle").textContent=action === "category-edit" ? "Editar categoría" : "Nueva categoría";
+    if(action === "category-edit"){
+      const category=categories.find(item=>item.id===id); if(!category) throw new Error("No se encontró la categoría.");
+      form.dataset.id=category.id; tenantCatalogSetFormValues(form,category,["nombre","orden","descripcion"]);
+    }
+    form.hidden=false; form.scrollIntoView({behavior:"smooth",block:"start"}); return;
+  }
+  if (action === "category-cancel") {const form=$("tcCategoryForm");if(form){form.reset();form.hidden=true;}return;}
+  if (action === "category-state") {
+    const category=categories.find(item=>item.id===id);if(!category)throw new Error("No se encontró la categoría.");
+    const next=category.estado === "activa" ? "inactiva" : "activa";
+    if(!confirm(`${next === "activa" ? "¿Activar" : "¿Desactivar"} la categoría ${category.nombre}?`))return;
+    const {error}=await bdSupabase.rpc("bd_catalogo_categoria_estado",{p_negocio_id:state.business.id,p_categoria_id:id,p_estado:next});if(error)throw error;
+    await tenantCatalogLoad();notify("Estado de categoría actualizado.");return;
+  }
+
+  if (action === "promo-new" || action === "promo-edit") {
+    const form=$("tcPromoForm");if(!form)return;
+    form.reset();form.dataset.id="";
+    $("tcPromoFormTitle").textContent=action === "promo-edit" ? "Editar promoción" : "Nueva promoción";
+    if(action === "promo-edit"){
+      const promo=promotions.find(item=>item.id===id);if(!promo)throw new Error("No se encontró la promoción.");
+      form.dataset.id=promo.id;
+      for(const key of ["codigo","nombre","tipo_promocion","valor","compra_minima","descuento_maximo","limite_usos_total","limite_usos_cliente","descripcion","estado"]){const input=form.elements.namedItem(key);if(input)input.value=promo[key] ?? "";}
+      form.elements.namedItem("fecha_inicio").value=tenantCatalogLocalDate(promo.fecha_inicio);
+      form.elements.namedItem("fecha_fin").value=tenantCatalogLocalDate(promo.fecha_fin);
+      form.elements.namedItem("combinable").checked=promo.combinable===true;
+      const selected=new Set(promo.productos||[]);
+      Array.from(form.elements.namedItem("productos").options).forEach(option=>option.selected=selected.has(option.value));
+    }
+    form.hidden=false;form.scrollIntoView({behavior:"smooth",block:"start"});return;
+  }
+  if (action === "promo-cancel") {const form=$("tcPromoForm");if(form){form.reset();form.hidden=true;}return;}
+  if (action === "promo-state") {
+    const promo=promotions.find(item=>item.id===id);if(!promo)throw new Error("No se encontró la promoción.");
+    const next=promo.estado === "activa" ? "pausada" : "activa";
+    if(!confirm(`${next === "activa" ? "¿Activar" : "¿Pausar"} la promoción ${promo.nombre}?`))return;
+    const {error}=await bdSupabase.rpc("bd_catalogo_promocion_estado",{p_negocio_id:state.business.id,p_promocion_id:id,p_estado:next});if(error)throw error;
+    await tenantCatalogLoad();notify(next === "activa" ? "Promoción activada." : "Promoción pausada.");return;
+  }
+}
+
+async function tenantCatalogUploadPhotos(productId, files, altText, alreadyHasMain) {
+  const allowed = new Set(["image/jpeg","image/png","image/webp"]);
+  let mainAssigned = alreadyHasMain;
+  for (const file of Array.from(files || [])) {
+    if (!allowed.has(file.type)) throw new Error(`Formato no permitido: ${file.name}`);
+    if (file.size <= 0 || file.size > 8 * 1024 * 1024) throw new Error(`La fotografía ${file.name} supera 8 MB o está vacía.`);
+    const ext = file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+    const randomId = globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const path = `${state.business.id}/${productId}/${randomId}.${ext}`;
+    const {error:uploadError}=await bdSupabase.storage.from("bd-catalogos").upload(path,file,{contentType:file.type,upsert:false});
+    if(uploadError)throw uploadError;
+    const {error:registerError}=await bdSupabase.rpc("bd_catalogo_imagen_registrar",{
+      p_negocio_id:state.business.id,
+      p_producto_id:productId,
+      p_ruta_storage:path,
+      p_texto_alternativo:altText || file.name,
+      p_es_principal:!mainAssigned
+    });
+    if(registerError){await bdSupabase.storage.from("bd-catalogos").remove([path]);throw registerError;}
+    mainAssigned=true;
+  }
+}
+
+async function tenantCatalogHandleSubmit(form) {
+  const kind=form.dataset.tcForm;
+  const button=form.querySelector('button[type="submit"]');
+  if(button)button.disabled=true;
+  try {
+    const values=Object.fromEntries(new FormData(form).entries());
+    const businessId=state.business?.id;
+    if(!businessId)throw new Error("No hay un negocio activo.");
+
+    if(kind === "product"){
+      const productId=form.dataset.id || null;
+      const photos=form.elements.namedItem("fotos").files;
+      const datos={
+        nombre:String(values.nombre||"").trim(),
+        categoria_id:values.categoria_id || null,
+        precio:Number(values.precio||0),
+        precio_mayoreo:values.precio_mayoreo===""?null:Number(values.precio_mayoreo),
+        minimo_mayoreo:values.minimo_mayoreo===""?null:Number(values.minimo_mayoreo),
+        unidad_medida:String(values.unidad_medida||"pieza").trim(),
+        sku:String(values.sku||"").trim(),
+        codigo_barras:String(values.codigo_barras||"").trim(),
+        descripcion:String(values.descripcion||"").trim()
+      };
+      const {data:productIdSaved,error}=await bdSupabase.rpc("bd_catalogo_guardar_producto",{p_negocio_id:businessId,p_producto_id:productId,p_datos:datos});
+      if(error)throw error;
+      if(!productIdSaved)throw new Error("El servidor no confirmó el producto.");
+      if(photos?.length){
+        const existing=(tenantCatalogPanel?.productos||[]).find(p=>p.id===productIdSaved)?.imagenes||[];
+        await tenantCatalogUploadPhotos(productIdSaved,photos,values.texto_alternativo||"",existing.some(i=>i.es_principal));
+      }
+      await tenantCatalogLoad();notify(productId?"Producto actualizado.":"Producto agregado.");return;
+    }
+
+    if(kind === "category"){
+      const {data,error}=await bdSupabase.rpc("bd_catalogo_guardar_categoria",{
+        p_negocio_id:businessId,p_categoria_id:form.dataset.id||null,
+        p_datos:{nombre:String(values.nombre||"").trim(),descripcion:String(values.descripcion||"").trim(),orden:Number(values.orden||0)}
+      });
+      if(error)throw error;if(!data)throw new Error("El servidor no confirmó la categoría.");
+      await tenantCatalogLoad();notify(form.dataset.id?"Categoría actualizada.":"Categoría agregada.");return;
+    }
+
+    if(kind === "settings"){
+      values.mostrar_precios=form.elements.namedItem("mostrar_precios").checked;
+      const {data,error}=await bdSupabase.rpc("bd_catalogo_guardar_configuracion",{p_negocio_id:businessId,p_datos:values});
+      if(error)throw error;if(!data?.ok)throw new Error("El servidor no confirmó la configuración.");
+      await tenantCatalogLoad();notify("Configuración del catálogo guardada.");return;
+    }
+
+    if(kind === "promotion"){
+      const productSelect=form.elements.namedItem("productos");
+      const productIds=Array.from(productSelect.selectedOptions).map(option=>option.value);
+      const toIso=value=>value?new Date(value).toISOString():null;
+      const datos={
+        codigo:String(values.codigo||"").trim(),
+        nombre:String(values.nombre||"").trim(),
+        tipo_promocion:values.tipo_promocion,
+        valor:values.valor===""?null:Number(values.valor),
+        compra_minima:values.compra_minima===""?0:Number(values.compra_minima),
+        descuento_maximo:values.descuento_maximo===""?null:Number(values.descuento_maximo),
+        fecha_inicio:toIso(values.fecha_inicio),
+        fecha_fin:toIso(values.fecha_fin),
+        limite_usos_total:values.limite_usos_total===""?null:Number(values.limite_usos_total),
+        limite_usos_cliente:values.limite_usos_cliente===""?null:Number(values.limite_usos_cliente),
+        descripcion:String(values.descripcion||"").trim(),
+        combinable:form.elements.namedItem("combinable").checked,
+        estado:values.estado || "borrador",
+        dias_semana:[],
+        productos:productIds
+      };
+      const {data,error}=await bdSupabase.rpc("bd_catalogo_promocion_guardar",{p_negocio_id:businessId,p_promocion_id:form.dataset.id||null,p_datos:datos});
+      if(error)throw error;if(!data)throw new Error("El servidor no confirmó la promoción.");
+      await tenantCatalogLoad();notify(form.dataset.id?"Promoción actualizada.":"Promoción creada.");return;
+    }
+  } finally {
+    if(button && button.isConnected)button.disabled=false;
   }
 }
 
