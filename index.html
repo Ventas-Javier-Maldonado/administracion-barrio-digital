@@ -24,11 +24,51 @@
           <p class="muted">Centro de operaciones</p>
         </div>
       </div>
-      <div class="portal-status">
-        <span class="connection-dot"></span>
-        <span>Plataforma</span>
+      <div class="portal-header-actions">
+        <div class="portal-status">
+          <span class="connection-dot"></span>
+          <span>Plataforma</span>
+        </div>
+        <button
+          id="portalMenuToggle"
+          class="portal-menu-toggle"
+          type="button"
+          aria-label="Abrir menú principal"
+          aria-expanded="false"
+          aria-controls="portalMenu"
+        >
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
       </div>
     </header>
+
+    <button
+      id="portalMenuBackdrop"
+      class="portal-menu-backdrop"
+      type="button"
+      aria-label="Cerrar menú"
+      hidden
+    ></button>
+
+    <nav id="portalMenu" class="portal-menu" aria-label="Menú principal" hidden>
+      <div class="portal-menu-heading">
+        <span class="eyebrow">BARRIO DIGITAL</span>
+        <strong>Menú principal</strong>
+      </div>
+      <button type="button" class="portal-menu-item" data-system="administracion">
+        <span class="portal-menu-icon">01</span>
+        <span><strong>Administrador</strong><small>Control central de la plataforma</small></span>
+        <span class="portal-menu-arrow">→</span>
+      </button>
+      <button type="button" class="portal-menu-item" data-system="expedientes">
+        <span class="portal-menu-icon">02</span>
+        <span><strong>Expedientes</strong><small>Registros y documentación</small></span>
+        <span class="portal-menu-arrow">→</span>
+      </button>
+      <button type="button" id="portalMenuClose" class="portal-menu-close">Cerrar menú</button>
+    </nav>
 
     <section class="portal-intro">
       <p class="eyebrow">PANEL PRINCIPAL</p>
@@ -38,10 +78,10 @@
 
     <section class="portal-grid" aria-label="Módulos de Barrio Digital">
       <button class="portal-card portal-admin" type="button" data-system="administracion">
-        <span class="portal-card-label">01 / PLATAFORMA</span>
+        <span class="portal-card-label">01 / CONTROL CENTRAL</span>
         <span class="portal-card-mark">BD</span>
         <strong>Administrador</strong>
-        <span class="portal-description">Gestión central de Barrio Digital y administración de la plataforma.</span>
+        <span class="portal-description">Alta de negocios, asignación de espacios, módulos, verificación y activación de servicios.</span>
         <span class="portal-enter">Entrar <span aria-hidden="true">→</span></span>
       </button>
 
