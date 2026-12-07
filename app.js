@@ -1830,6 +1830,8 @@ let expedienteCurrentBusiness = null;
 function hidePlatformAdminView() {
   const root = $("platformAdminView");
   if (root) root.hidden = true;
+  const catalogRoot = $("platformCatalogsView");
+  if (catalogRoot) catalogRoot.hidden = true;
 }
 
 function showMainPortal(options = {}) {
@@ -2406,6 +2408,8 @@ function installMainPortal() {
 
     if (event.state?.bdPortal && event.state?.bdModule === "expedientes") {
       showExpedientes({ fromHistory: true });
+    } else if (event.state?.bdPortal && event.state?.bdModule === "catalogos") {
+      showPlatformCatalogs({ fromHistory: true });
     } else if (event.state?.bdPortal && event.state?.bdModule === "admin") {
       showPlatformAdmin({ fromHistory: true });
     } else if (event.state?.bdPortal && event.state?.bdModule === "portal") {
@@ -2543,7 +2547,7 @@ function bdMasterRoot() {
     root.style.cssText = "min-height:100vh;padding:28px;background:#f4f6fa;color:#202b3c;font-family:inherit";
     document.body.appendChild(root);
   }
-  ["portalView", "loginView", "appView", "platformAdminView", "view-expedientes"].forEach(id => { if ($(id)) $(id).hidden = true; });
+  ["portalView", "loginView", "appView", "platformAdminView", "platformCatalogsView", "view-expedientes"].forEach(id => { if ($(id)) $(id).hidden = true; });
   root.hidden = false;
   return root;
 }
@@ -2648,6 +2652,14 @@ async function bdMasterShowConsole() {
     return;
   }
 
+  if (bdMasterDestination === "catalogos") {
+    const fromHistory = bdMasterDestinationFromHistory;
+    bdMasterDestination = "admin";
+    bdMasterDestinationFromHistory = false;
+    showPlatformCatalogs({ fromHistory });
+    return;
+  }
+
   bdMasterDestination = "admin";
   showPlatformAdmin();
 }
@@ -2713,6 +2725,647 @@ async function bdMasterShowEmergencyConsole() {
   $("bdMasterExit").addEventListener("click", () => {
     showMainPortal({ replaceHistory: true });
   });
+}
+
+/* =========================================
+   ADMINISTRACIÓN CENTRAL DE CATÁLOGOS
+========================================= */
+
+let platformCatalogRows = [];
+let platformCatalogSelectedId = null;
+let platformCatalogDetail = null;
+
+async function platformCatalogRpc(functionName, args = {}) {
+  const { data, error } = await bdSupabase.rpc(functionName, args);
+
+  if (error) {
+    if (error.code === "42501") {
+      bdMasterVerified = false;
+      bdMasterDestination = "catalogos";
+      bdMasterDestinationFromHistory = window.history.state?.bdModule === "catalogos";
+      bdIniciarAccesoMaestro().catch(authError => {
+        notify(authError.message || "La verificación maestra venció.", true);
+      });
+    }
+    throw error;
+  }
+
+  return data;
+}
+
+function platformCatalogSlugify(value) {
+  return String(value || "catalogo")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "catalogo";
+}
+
+function platformCatalogCurrency(value, currency = "MXN") {
+  try {
+    return new Intl.NumberFormat("es-MX", {
+      style: "currency",
+      currency: currency || "MXN"
+    }).format(Number(value || 0));
+  } catch (_) {
+    return `${Number(value || 0).toFixed(2)} ${safe(currency || "MXN")}`;
+  }
+}
+
+function platformCatalogNotice(message, isError = false) {
+  const node = $("pcNotice");
+  if (!node) {
+    notify(message, isError);
+    return;
+  }
+  node.textContent = message;
+  node.hidden = false;
+  node.classList.toggle("pc-notice-error", isError);
+}
+
+function installPlatformCatalogStyles() {
+  if ($("platformCatalogAdminStyles")) return;
+
+  const style = document.createElement("style");
+  style.id = "platformCatalogAdminStyles";
+  style.textContent = `
+    #platformCatalogsView { min-height:100vh; padding:28px; background:#f4f6fa; color:#202b3c; font-family:inherit; }
+    .pc-shell { max-width:1240px; margin:0 auto; }
+    .pc-header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; margin-bottom:24px; }
+    .pc-header h1 { margin:0; font-size:27px; }
+    .pc-header p { margin:7px 0 0; color:#68758a; line-height:1.5; }
+    .pc-header-actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; }
+    .pc-button { min-height:40px; padding:9px 14px; border:1px solid #d8deea; border-radius:9px; background:#fff; color:#34445d; font:inherit; font-weight:650; cursor:pointer; }
+    .pc-button.primary { border-color:#4059c7; background:#4059c7; color:#fff; }
+    .pc-button.danger { border-color:#efd3d3; color:#a13e3e; background:#fff; }
+    .pc-button:disabled { opacity:.45; cursor:not-allowed; }
+    .pc-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:20px; }
+    .pc-stat { padding:16px; border:1px solid #e0e5ee; border-radius:12px; background:#fff; }
+    .pc-stat span { display:block; color:#68758a; font-size:12px; }
+    .pc-stat strong { display:block; margin-top:7px; font-size:24px; }
+    .pc-panel { padding:20px; border:1px solid #e0e5ee; border-radius:14px; background:#fff; box-shadow:0 5px 22px rgba(30,45,75,.04); }
+    .pc-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:15px; }
+    .pc-search { width:min(100%,420px); min-height:42px; padding:10px 12px; border:1px solid #d6ddea; border-radius:9px; font:inherit; }
+    .pc-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .pc-business { min-width:0; padding:17px; border:1px solid #e2e7ef; border-radius:12px; background:#fff; }
+    .pc-business-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+    .pc-business h3 { margin:0; font-size:17px; overflow-wrap:anywhere; }
+    .pc-business p { margin:6px 0; color:#68758a; font-size:13px; }
+    .pc-business-meta { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+    .pc-pill { display:inline-flex; align-items:center; padding:5px 9px; border-radius:99px; background:#eef1f6; color:#526077; font-size:11px; font-weight:700; }
+    .pc-pill.good { background:#e5f5ec; color:#287349; }
+    .pc-pill.warn { background:#fff3d8; color:#8a641b; }
+    .pc-pill.bad { background:#fae9e9; color:#a13e3e; }
+    .pc-business-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; padding-top:13px; border-top:1px solid #edf0f4; }
+    .pc-business-foot small { color:#68758a; }
+    .pc-backline { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+    .pc-detail-title { margin:0; font-size:22px; }
+    .pc-detail-subtitle { margin:6px 0 18px; color:#68758a; overflow-wrap:anywhere; }
+    .pc-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+    .pc-field { display:flex; flex-direction:column; gap:6px; min-width:0; color:#34445d; font-size:13px; font-weight:650; }
+    .pc-field.full { grid-column:1/-1; }
+    .pc-field input,.pc-field select,.pc-field textarea { width:100%; min-height:41px; padding:9px 11px; border:1px solid #d6ddea; border-radius:8px; color:#202b3c; background:#fff; font:inherit; font-weight:400; }
+    .pc-field textarea { min-height:76px; resize:vertical; }
+    .pc-check { display:flex; align-items:center; gap:9px; color:#34445d; font-size:13px; }
+    .pc-section-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:25px 0 12px; }
+    .pc-section-head h3 { margin:0; font-size:17px; }
+    .pc-table-wrap { overflow:auto; border:1px solid #e7ebf1; border-radius:10px; }
+    .pc-table { width:100%; min-width:760px; border-collapse:collapse; font-size:13px; }
+    .pc-table th,.pc-table td { padding:11px 12px; border-bottom:1px solid #edf0f4; text-align:left; vertical-align:middle; }
+    .pc-table th { background:#f7f8fb; color:#68758a; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+    .pc-table tr:last-child td { border-bottom:0; }
+    .pc-row-actions { display:flex; flex-wrap:wrap; gap:6px; }
+    .pc-row-actions .pc-button { min-height:32px; padding:6px 9px; font-size:11px; }
+    .pc-form { margin-top:14px; padding:17px; border:1px solid #dce3ee; border-radius:11px; background:#f9fafc; }
+    .pc-form[hidden] { display:none; }
+    .pc-form h4 { margin:0 0 14px; font-size:15px; }
+    .pc-form-actions { display:flex; align-items:center; gap:9px; margin-top:14px; }
+    .pc-notice { margin:12px 0; padding:10px 12px; border-radius:8px; background:#eef5ff; color:#344e87; font-size:13px; }
+    .pc-notice[hidden] { display:none; }
+    .pc-notice.pc-notice-error { background:#fff0f0; color:#a13e3e; }
+    .pc-empty { padding:24px; text-align:center; color:#68758a; border:1px dashed #d8deea; border-radius:10px; }
+    @media(max-width:820px) { .pc-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .pc-list { grid-template-columns:1fr; } }
+    @media(max-width:600px) { #platformCatalogsView { padding:16px; } .pc-header { flex-direction:column; } .pc-header-actions { width:100%; } .pc-grid { grid-template-columns:1fr; } .pc-field.full { grid-column:auto; } .pc-backline { align-items:flex-start; flex-direction:column; } }
+  `;
+  document.head.appendChild(style);
+}
+
+function platformCatalogRoot() {
+  let root = $("platformCatalogsView");
+  if (root) return root;
+
+  root = document.createElement("main");
+  root.id = "platformCatalogsView";
+  document.body.appendChild(root);
+
+  root.addEventListener("click", event => {
+    const button = event.target.closest("[data-pc-action]");
+    if (!button) return;
+    platformCatalogHandleAction(button.dataset.pcAction, button.dataset.id || "")
+      .catch(error => platformCatalogNotice(error.message || "No se pudo completar la acción.", true));
+  });
+
+  root.addEventListener("submit", event => {
+    const form = event.target.closest("form[data-pc-form]");
+    if (!form) return;
+    event.preventDefault();
+    platformCatalogHandleSubmit(form)
+      .catch(error => platformCatalogNotice(error.message || "No se pudieron guardar los cambios.", true));
+  });
+
+  return root;
+}
+
+async function platformCatalogLoadList() {
+  const data = await platformCatalogRpc("bd_admin_catalogos_listar");
+  if (!data?.ok) throw new Error("El servidor no confirmó la lista de catálogos.");
+  platformCatalogRows = Array.isArray(data.negocios) ? data.negocios : [];
+  platformCatalogSelectedId = null;
+  platformCatalogDetail = null;
+  renderPlatformCatalogManager();
+}
+
+async function platformCatalogLoadDetail(businessId) {
+  const data = await platformCatalogRpc("bd_admin_catalogo_detalle", {
+    p_negocio_id: businessId
+  });
+  if (!data?.ok) throw new Error("El servidor no confirmó el detalle del catálogo.");
+  platformCatalogSelectedId = businessId;
+  platformCatalogDetail = data;
+  renderPlatformCatalogManager();
+}
+
+function renderPlatformCatalogListCards(term = "") {
+  const list = $("pcBusinessList");
+  if (!list) return;
+
+  const normalized = term.trim().toLocaleLowerCase("es-MX");
+  const rows = platformCatalogRows.filter(row => [
+    row.nombre_comercial,
+    row.giro_comercial,
+    row.negocio_id,
+    row.catalogo?.slug
+  ].some(value => String(value || "").toLocaleLowerCase("es-MX").includes(normalized)));
+
+  list.innerHTML = rows.length ? rows.map(row => {
+    const catalog = row.catalogo;
+    const enabled = row.modulo_habilitado === true;
+    const status = catalog?.estado || (enabled ? "Sin configurar" : "Módulo desactivado");
+    const statusClass = status === "publicado" ? "good" : status === "suspendido" ? "bad" : "warn";
+    return `
+      <article class="pc-business">
+        <div class="pc-business-head">
+          <div><h3>${safe(row.nombre_comercial || "Negocio sin nombre")}</h3><p>${safe(row.giro_comercial || "Giro no especificado")}</p></div>
+          <span class="pc-pill ${statusClass}">${safe(status)}</span>
+        </div>
+        <div class="pc-business-meta">
+          <span class="pc-pill ${enabled ? "good" : "bad"}">${enabled ? "Catálogos habilitado" : "Catálogos desactivado"}</span>
+          <span class="pc-pill">${safe(row.productos_publicados || 0)} publicados / ${safe(row.productos_total || 0)} productos</span>
+          <span class="pc-pill">${safe(row.categorias_total || 0)} categorías</span>
+        </div>
+        <div class="pc-business-foot">
+          <small>Negocio: ${safe(row.estado_negocio || "—")}</small>
+          <button class="pc-button ${enabled ? "primary" : ""}" type="button" data-pc-action="open" data-id="${safe(row.negocio_id)}" ${enabled ? "" : "disabled"}>Administrar catálogo</button>
+        </div>
+      </article>
+    `;
+  }).join("") : `<div class="pc-empty">${platformCatalogRows.length ? "No hay negocios que coincidan con la búsqueda." : "Todavía no hay negocios registrados. Cuando registres un negocio con el módulo Catálogos, aparecerá aquí."}</div>`;
+}
+
+function renderPlatformCatalogList() {
+  const total = platformCatalogRows.length;
+  const enabled = platformCatalogRows.filter(row => row.modulo_habilitado).length;
+  const published = platformCatalogRows.filter(row => row.catalogo?.estado === "publicado").length;
+  const productCount = platformCatalogRows.reduce((sum, row) => sum + Number(row.productos_publicados || 0), 0);
+
+  const root = $("platformCatalogsView");
+  root.innerHTML = `
+    <div class="pc-shell">
+      <header class="pc-header">
+        <div><p class="eyebrow">BARRIO DIGITAL / GESTIÓN CENTRAL</p><h1>Administrar catálogos</h1><p>Configura los catálogos comerciales y revisa sus productos, categorías y publicación por negocio.</p></div>
+        <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh">Actualizar</button><button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
+      </header>
+      <section class="pc-stats">
+        <article class="pc-stat"><span>Negocios registrados</span><strong>${total}</strong></article>
+        <article class="pc-stat"><span>Módulo Catálogos habilitado</span><strong>${enabled}</strong></article>
+        <article class="pc-stat"><span>Catálogos publicados</span><strong>${published}</strong></article>
+        <article class="pc-stat"><span>Productos publicados</span><strong>${productCount}</strong></article>
+      </section>
+      <section class="pc-panel">
+        <div class="pc-toolbar"><div><h2 style="margin:0">Negocios y catálogos</h2><p style="margin:5px 0 0;color:#68758a">Solo se abre la administración del catálogo cuando el módulo está habilitado.</p></div><input id="pcSearch" class="pc-search" type="search" placeholder="Buscar negocio, giro o enlace"></div>
+        <div id="pcBusinessList" class="pc-list"></div>
+        <div id="pcNotice" class="pc-notice" hidden></div>
+      </section>
+    </div>
+  `;
+
+  renderPlatformCatalogListCards();
+  const search = $("pcSearch");
+  if (search) search.addEventListener("input", () => renderPlatformCatalogListCards(search.value));
+}
+
+function renderPlatformCatalogDetail() {
+  const root = $("platformCatalogsView");
+  const detail = platformCatalogDetail;
+  const business = detail?.negocio;
+  if (!business) {
+    renderPlatformCatalogList();
+    return;
+  }
+
+  const catalog = detail.catalogo || {
+    nombre: business.nombre_comercial || "",
+    slug: `${platformCatalogSlugify(business.nombre_comercial)}-${String(business.id).slice(0, 6)}`,
+    descripcion: "",
+    moneda: "MXN",
+    mostrar_precios: true,
+    estado: "borrador"
+  };
+  const products = detail.productos || [];
+  const categories = detail.categorias || [];
+  const published = products.filter(product => product.publicado && product.estado === "activo").length;
+  const active = products.filter(product => product.estado === "activo").length;
+  const categoryOptions = [
+    `<option value="">Sin categoría</option>`,
+    ...categories.map(category => `<option value="${safe(category.id)}">${safe(category.nombre)}${category.estado === "inactiva" ? " (inactiva)" : ""}</option>`)
+  ].join("");
+
+  root.innerHTML = `
+    <div class="pc-shell">
+      <header class="pc-header">
+        <div><p class="eyebrow">BARRIO DIGITAL / CATÁLOGOS</p><h1>Administrar catálogo</h1><p>Configuración y publicación del catálogo de este negocio.</p></div>
+        <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh-detail">Actualizar</button><button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
+      </header>
+      <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div>
+      <section class="pc-stats">
+        <article class="pc-stat"><span>Productos activos</span><strong>${active}</strong></article>
+        <article class="pc-stat"><span>Productos publicados</span><strong>${published}</strong></article>
+        <article class="pc-stat"><span>Categorías</span><strong>${categories.length}</strong></article>
+        <article class="pc-stat"><span>Imágenes de productos</span><strong>${products.reduce((sum, product) => sum + Number(product.imagenes || 0), 0)}</strong></article>
+      </section>
+      <section class="pc-panel">
+        <h2 style="margin:0 0 6px">Configuración del catálogo</h2>
+        <p style="margin:0 0 17px;color:#68758a">El catálogo nace como borrador. Esta pantalla administra su configuración y estado de publicación; la vista pública para clientes se conecta en su bloque correspondiente.</p>
+        <form id="pcCatalogForm" data-pc-form="catalog">
+          <div class="pc-grid">
+            <label class="pc-field">Nombre del catálogo<input name="nombre" required maxlength="120" value="${safe(catalog.nombre)}"></label>
+            <label class="pc-field">Enlace / slug<input name="slug" required maxlength="100" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="${safe(catalog.slug)}"><small>Usa minúsculas, números y guiones.</small></label>
+            <label class="pc-field full">Descripción<textarea name="descripcion" maxlength="1000">${safe(catalog.descripcion || "")}</textarea></label>
+            <label class="pc-field">Moneda<select name="moneda"><option value="MXN" ${catalog.moneda === "MXN" ? "selected" : ""}>MXN · Peso mexicano</option><option value="USD" ${catalog.moneda === "USD" ? "selected" : ""}>USD · Dólar estadounidense</option><option value="CAD" ${catalog.moneda === "CAD" ? "selected" : ""}>CAD · Dólar canadiense</option></select></label>
+            <label class="pc-field">Estado<select name="estado"><option value="borrador" ${catalog.estado === "borrador" ? "selected" : ""}>Borrador</option><option value="publicado" ${catalog.estado === "publicado" ? "selected" : ""}>Publicado</option><option value="suspendido" ${catalog.estado === "suspendido" ? "selected" : ""}>Suspendido</option></select></label>
+            <label class="pc-check full"><input name="mostrar_precios" type="checkbox" ${catalog.mostrar_precios ? "checked" : ""}> Mostrar precios en el catálogo</label>
+          </div>
+          <div class="pc-form-actions"><button class="pc-button primary" type="submit">Guardar configuración</button></div>
+        </form>
+        <div id="pcNotice" class="pc-notice" hidden></div>
+      </section>
+
+      <div class="pc-section-head"><h3>Productos del catálogo</h3><button class="pc-button primary" type="button" data-pc-action="product-new">Agregar producto</button></div>
+      <section class="pc-panel">
+        <form id="pcProductForm" class="pc-form" data-pc-form="product" hidden>
+          <h4 id="pcProductFormTitle">Nuevo producto</h4>
+          <div class="pc-grid">
+            <label class="pc-field">Nombre<input name="nombre" required maxlength="180"></label>
+            <label class="pc-field">Categoría<select name="categoria_id">${categoryOptions}</select></label>
+            <label class="pc-field">SKU<input name="sku" maxlength="80"></label>
+            <label class="pc-field">Código de barras<input name="codigo_barras" maxlength="80"></label>
+            <label class="pc-field">Unidad de medida<input name="unidad_medida" value="pieza" maxlength="40"></label>
+            <label class="pc-field">Precio menudeo<input name="precio" type="number" min="0" step="0.01" value="0" required></label>
+            <label class="pc-field">Precio mayoreo<input name="precio_mayoreo" type="number" min="0" step="0.01"></label>
+            <label class="pc-field">Mínimo mayoreo<input name="minimo_mayoreo" type="number" min="0" step="1"></label>
+            <label class="pc-field full">Descripción<textarea name="descripcion" maxlength="2000"></textarea></label>
+          </div>
+          <div class="pc-form-actions"><button class="pc-button primary" type="submit">Guardar producto</button><button class="pc-button" type="button" data-pc-action="product-cancel">Cancelar</button></div>
+        </form>
+        <div class="pc-table-wrap"><table class="pc-table"><thead><tr><th>Producto</th><th>SKU / código</th><th>Categoría</th><th>Precio</th><th>Publicación</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+          ${products.length ? products.map(product => `
+            <tr>
+              <td><strong>${safe(product.nombre)}</strong><br><small>${safe(product.unidad_medida || "pieza")} · ${Number(product.imagenes || 0)} imágenes</small></td>
+              <td>${safe(product.sku || "—")}<br><small>${safe(product.codigo_barras || "—")}</small></td>
+              <td>${safe(product.categoria_nombre || "—")}</td>
+              <td>${platformCatalogCurrency(product.precio, catalog.moneda)}</td>
+              <td><span class="pc-pill ${product.publicado ? "good" : "warn"}">${product.publicado ? "Publicado" : "Oculto"}</span></td>
+              <td><span class="pc-pill ${product.estado === "activo" ? "good" : "bad"}">${safe(product.estado)}</span></td>
+              <td><div class="pc-row-actions">
+                <button class="pc-button" type="button" data-pc-action="product-edit" data-id="${safe(product.id)}">Editar</button>
+                <button class="pc-button" type="button" data-pc-action="product-publish" data-id="${safe(product.id)}" data-published="${product.publicado ? "true" : "false"}" ${product.estado !== "activo" && !product.publicado ? "disabled" : ""}>${product.publicado ? "Ocultar" : "Publicar"}</button>
+                <button class="pc-button ${product.estado === "activo" ? "danger" : ""}" type="button" data-pc-action="product-state" data-id="${safe(product.id)}" data-state="${safe(product.estado)}">${product.estado === "activo" ? "Desactivar" : "Activar"}</button>
+              </div></td>
+            </tr>
+          `).join("") : `<tr><td colspan="7"><div class="pc-empty">Este catálogo todavía no tiene productos.</div></td></tr>`}
+        </tbody></table></div>
+      </section>
+
+      <div class="pc-section-head"><h3>Categorías</h3><button class="pc-button primary" type="button" data-pc-action="category-new">Agregar categoría</button></div>
+      <section class="pc-panel">
+        <form id="pcCategoryForm" class="pc-form" data-pc-form="category" hidden>
+          <h4 id="pcCategoryFormTitle">Nueva categoría</h4>
+          <div class="pc-grid">
+            <label class="pc-field">Nombre<input name="nombre" required maxlength="120"></label>
+            <label class="pc-field">Orden<input name="orden" type="number" min="0" step="1" value="0"></label>
+            <label class="pc-field full">Descripción<textarea name="descripcion" maxlength="500"></textarea></label>
+          </div>
+          <div class="pc-form-actions"><button class="pc-button primary" type="submit">Guardar categoría</button><button class="pc-button" type="button" data-pc-action="category-cancel">Cancelar</button></div>
+        </form>
+        <div class="pc-table-wrap"><table class="pc-table"><thead><tr><th>Categoría</th><th>Descripción</th><th>Productos</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+          ${categories.length ? categories.map(category => `
+            <tr>
+              <td><strong>${safe(category.nombre)}</strong></td>
+              <td>${safe(category.descripcion || "—")}</td>
+              <td>${safe(category.productos || 0)}</td>
+              <td><span class="pc-pill ${category.estado === "activa" ? "good" : "bad"}">${safe(category.estado)}</span></td>
+              <td><div class="pc-row-actions"><button class="pc-button" type="button" data-pc-action="category-edit" data-id="${safe(category.id)}">Editar</button><button class="pc-button" type="button" data-pc-action="category-state" data-id="${safe(category.id)}" data-state="${safe(category.estado)}">${category.estado === "activa" ? "Desactivar" : "Activar"}</button></div></td>
+            </tr>
+          `).join("") : `<tr><td colspan="5"><div class="pc-empty">Este catálogo todavía no tiene categorías.</div></td></tr>`}
+        </tbody></table></div>
+      </section>
+    </div>
+  `;
+}
+
+function renderPlatformCatalogManager() {
+  const root = platformCatalogRoot();
+  if (platformCatalogSelectedId && platformCatalogDetail) {
+    renderPlatformCatalogDetail();
+  } else {
+    renderPlatformCatalogList();
+  }
+}
+
+async function showPlatformCatalogs(options = {}) {
+  if (!bdMasterVerified) {
+    bdMasterDestination = "catalogos";
+    bdMasterDestinationFromHistory = options.fromHistory === true;
+    bdIniciarAccesoMaestro().catch(error => notify(error.message || "No fue posible validar la cuenta maestra.", true));
+    return;
+  }
+
+  try {
+    const { data: authorized, error } = await bdSupabase.rpc("bd_es_admin_maestro_seguro");
+    if (error) throw error;
+    if (authorized !== true) {
+      bdMasterVerified = false;
+      bdMasterDestination = "catalogos";
+      bdMasterDestinationFromHistory = options.fromHistory === true;
+      bdIniciarAccesoMaestro().catch(authError => notify(authError.message || "No fue posible validar la cuenta maestra.", true));
+      return;
+    }
+
+    installPlatformCatalogStyles();
+    const root = platformCatalogRoot();
+    if (!options.fromHistory) {
+      window.history.pushState({ ...(window.history.state || {}), bdPortal: true, bdModule: "catalogos" }, "", window.location.href);
+    }
+
+    if ($("portalView")) $("portalView").hidden = true;
+    if ($("loginView")) $("loginView").hidden = true;
+    if ($("appView")) $("appView").hidden = true;
+    if ($("view-expedientes")) $("view-expedientes").hidden = true;
+    if ($("platformAdminView")) $("platformAdminView").hidden = true;
+    if ($("bdMasterGate")) $("bdMasterGate").hidden = true;
+    root.hidden = false;
+    root.innerHTML = `<div class="pc-shell"><div class="pc-empty">Cargando catálogos y negocios…</div></div>`;
+    await platformCatalogLoadList();
+  } catch (error) {
+    const root = platformCatalogRoot();
+    root.hidden = false;
+    root.innerHTML = `<div class="pc-shell"><div class="pc-empty">${safe(error.message || "No fue posible abrir la administración de catálogos.")}</div><button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>`;
+  }
+}
+
+async function platformCatalogReload() {
+  if (platformCatalogSelectedId) {
+    await platformCatalogLoadDetail(platformCatalogSelectedId);
+    const data = await platformCatalogRpc("bd_admin_catalogos_listar");
+    platformCatalogRows = data?.negocios || [];
+  } else {
+    await platformCatalogLoadList();
+  }
+}
+
+async function platformCatalogHandleAction(action, id) {
+  const root = $("platformCatalogsView");
+
+  if (action === "back-admin") {
+    if (window.history.state?.bdModule === "catalogos") {
+      window.history.back();
+    } else {
+      root.hidden = true;
+      showPlatformAdmin({ fromHistory: true });
+    }
+    return;
+  }
+
+  if (action === "refresh") {
+    root.innerHTML = `<div class="pc-shell"><div class="pc-empty">Actualizando catálogos…</div></div>`;
+    await platformCatalogLoadList();
+    return;
+  }
+
+  if (action === "open") {
+    root.innerHTML = `<div class="pc-shell"><div class="pc-empty">Cargando el catálogo…</div></div>`;
+    await platformCatalogLoadDetail(id);
+    return;
+  }
+
+  if (action === "back-list") {
+    platformCatalogSelectedId = null;
+    platformCatalogDetail = null;
+    renderPlatformCatalogManager();
+    return;
+  }
+
+  if (action === "refresh-detail") {
+    await platformCatalogReload();
+    return;
+  }
+
+  if (action === "product-new" || action === "product-edit") {
+    const form = $("pcProductForm");
+    if (!form) return;
+    form.reset();
+    form.dataset.id = "";
+    form.elements.namedItem("unidad_medida").value = "pieza";
+    form.elements.namedItem("precio").value = "0";
+    $("pcProductFormTitle").textContent = action === "product-edit" ? "Editar producto" : "Nuevo producto";
+    if (action === "product-edit") {
+      const product = (platformCatalogDetail?.productos || []).find(item => item.id === id);
+      if (!product) throw new Error("No se encontró el producto que deseas editar.");
+      form.dataset.id = product.id;
+      for (const key of ["nombre","categoria_id","sku","codigo_barras","unidad_medida","precio","precio_mayoreo","minimo_mayoreo","descripcion"]) {
+        const input = form.elements.namedItem(key);
+        if (input) input.value = product[key] ?? "";
+      }
+    }
+    form.hidden = false;
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+
+  if (action === "product-cancel") {
+    const form = $("pcProductForm");
+    if (form) { form.reset(); form.hidden = true; }
+    return;
+  }
+
+  if (action === "product-publish") {
+    const product = (platformCatalogDetail?.productos || []).find(item => item.id === id);
+    if (!product) throw new Error("No se encontró el producto.");
+    const publish = product.publicado !== true;
+    if (!window.confirm(`${publish ? "¿Publicar" : "¿Ocultar"} ${product.nombre}?`)) return;
+    await platformCatalogRpc("bd_admin_catalogo_producto_publicacion", {
+      p_negocio_id: platformCatalogSelectedId,
+      p_producto_id: id,
+      p_publicado: publish
+    });
+    await platformCatalogReload();
+    platformCatalogNotice(publish ? "Producto publicado." : "Producto ocultado.");
+    return;
+  }
+
+  if (action === "product-state") {
+    const product = (platformCatalogDetail?.productos || []).find(item => item.id === id);
+    if (!product) throw new Error("No se encontró el producto.");
+    const nextState = product.estado === "activo" ? "inactivo" : "activo";
+    if (!window.confirm(`${nextState === "inactivo" ? "¿Desactivar" : "¿Activar"} ${product.nombre}?${nextState === "inactivo" ? " También se ocultará del catálogo." : ""}`)) return;
+    await platformCatalogRpc("bd_admin_catalogo_producto_estado", {
+      p_negocio_id: platformCatalogSelectedId,
+      p_producto_id: id,
+      p_estado: nextState
+    });
+    await platformCatalogReload();
+    platformCatalogNotice(nextState === "inactivo" ? "Producto desactivado y ocultado." : "Producto activado.");
+    return;
+  }
+
+  if (action === "category-new" || action === "category-edit") {
+    const form = $("pcCategoryForm");
+    if (!form) return;
+    form.reset();
+    form.dataset.id = "";
+    form.elements.namedItem("orden").value = "0";
+    $("pcCategoryFormTitle").textContent = action === "category-edit" ? "Editar categoría" : "Nueva categoría";
+    if (action === "category-edit") {
+      const category = (platformCatalogDetail?.categorias || []).find(item => item.id === id);
+      if (!category) throw new Error("No se encontró la categoría.");
+      form.dataset.id = category.id;
+      form.elements.namedItem("nombre").value = category.nombre || "";
+      form.elements.namedItem("descripcion").value = category.descripcion || "";
+      form.elements.namedItem("orden").value = category.orden ?? 0;
+    }
+    form.hidden = false;
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+
+  if (action === "category-cancel") {
+    const form = $("pcCategoryForm");
+    if (form) { form.reset(); form.hidden = true; }
+    return;
+  }
+
+  if (action === "category-state") {
+    const category = (platformCatalogDetail?.categorias || []).find(item => item.id === id);
+    if (!category) throw new Error("No se encontró la categoría.");
+    const nextState = category.estado === "activa" ? "inactiva" : "activa";
+    if (!window.confirm(`${nextState === "inactiva" ? "¿Desactivar" : "¿Activar"} la categoría ${category.nombre}?`)) return;
+    await platformCatalogRpc("bd_admin_catalogo_categoria_estado", {
+      p_negocio_id: platformCatalogSelectedId,
+      p_categoria_id: id,
+      p_estado: nextState
+    });
+    await platformCatalogReload();
+    platformCatalogNotice(nextState === "inactiva" ? "Categoría desactivada." : "Categoría activada.");
+  }
+}
+
+async function platformCatalogHandleSubmit(form) {
+  const formType = form.dataset.pcForm;
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) submit.disabled = true;
+
+  try {
+    const values = Object.fromEntries(new FormData(form).entries());
+
+    if (formType === "catalog") {
+      values.mostrar_precios = form.elements.namedItem("mostrar_precios").checked;
+      await platformCatalogRpc("bd_admin_catalogo_guardar", {
+        p_negocio_id: platformCatalogSelectedId,
+        p_datos: values
+      });
+      await platformCatalogLoadDetail(platformCatalogSelectedId);
+      const listData = await platformCatalogRpc("bd_admin_catalogos_listar");
+      platformCatalogRows = listData?.negocios || [];
+      platformCatalogNotice("Configuración del catálogo guardada.");
+      return;
+    }
+
+    if (formType === "product") {
+      const productId = form.dataset.id || null;
+      const datos = {
+        nombre: String(values.nombre || "").trim(),
+        descripcion: String(values.descripcion || "").trim(),
+        sku: String(values.sku || "").trim(),
+        codigo_barras: String(values.codigo_barras || "").trim(),
+        categoria_id: values.categoria_id || null,
+        unidad_medida: String(values.unidad_medida || "pieza").trim(),
+        precio: Number(values.precio || 0),
+        precio_mayoreo: values.precio_mayoreo === "" ? null : Number(values.precio_mayoreo),
+        minimo_mayoreo: values.minimo_mayoreo === "" ? null : Number(values.minimo_mayoreo)
+      };
+      const { data, error } = await bdSupabase.rpc("bd_guardar_producto", {
+        p_negocio_id: platformCatalogSelectedId,
+        p_producto_id: productId,
+        p_datos: datos
+      });
+      if (error) {
+        if (error.code === "42501") {
+          bdMasterVerified = false;
+          bdMasterDestination = "catalogos";
+          bdMasterDestinationFromHistory = true;
+          bdIniciarAccesoMaestro().catch(authError => notify(authError.message, true));
+        }
+        throw error;
+      }
+      if (!data) throw new Error("El servidor no confirmó el guardado del producto.");
+      await platformCatalogLoadDetail(platformCatalogSelectedId);
+      const listData = await platformCatalogRpc("bd_admin_catalogos_listar");
+      platformCatalogRows = listData?.negocios || [];
+      platformCatalogNotice(productId ? "Producto actualizado." : "Producto agregado. Quedó oculto hasta publicarlo.");
+      return;
+    }
+
+    if (formType === "category") {
+      const categoryId = form.dataset.id || null;
+      const datos = {
+        nombre: String(values.nombre || "").trim(),
+        descripcion: String(values.descripcion || "").trim(),
+        orden: Number(values.orden || 0)
+      };
+      const { data, error } = await bdSupabase.rpc("bd_guardar_categoria", {
+        p_negocio_id: platformCatalogSelectedId,
+        p_categoria_id: categoryId,
+        p_datos: datos
+      });
+      if (error) {
+        if (error.code === "42501") {
+          bdMasterVerified = false;
+          bdMasterDestination = "catalogos";
+          bdMasterDestinationFromHistory = true;
+          bdIniciarAccesoMaestro().catch(authError => notify(authError.message, true));
+        }
+        throw error;
+      }
+      if (!data) throw new Error("El servidor no confirmó el guardado de la categoría.");
+      await platformCatalogLoadDetail(platformCatalogSelectedId);
+      const listData = await platformCatalogRpc("bd_admin_catalogos_listar");
+      platformCatalogRows = listData?.negocios || [];
+      platformCatalogNotice(categoryId ? "Categoría actualizada." : "Categoría agregada.");
+    }
+  } finally {
+    if (submit && submit.isConnected) submit.disabled = false;
+  }
 }
 
 const platformDraft = {
@@ -3234,6 +3887,9 @@ function renderPlatformAdmin() {
           <p>Control de registros, espacios, permisos y activación de negocios.</p>
         </div>
         <div class="pa-top-actions">
+          <button class="pa-secondary" type="button" data-pa-action="catalogs">
+            Administrar catálogos
+          </button>
           <button class="pa-secondary" type="button" data-pa-action="emergency">
             Consola de emergencias
           </button>
@@ -3299,6 +3955,11 @@ function showPlatformAdmin(options = {}) {
 
       if (action === "exit") {
         showMainPortal({ replaceHistory: true });
+        return;
+      }
+
+      if (action === "catalogs") {
+        await showPlatformCatalogs();
         return;
       }
 
@@ -3431,6 +4092,7 @@ function showPlatformAdmin(options = {}) {
   if ($("loginView")) $("loginView").hidden = true;
   if ($("appView")) $("appView").hidden = true;
   if ($("view-expedientes")) $("view-expedientes").hidden = true;
+  if ($("platformCatalogsView")) $("platformCatalogsView").hidden = true;
   root.hidden = false;
 
   renderPlatformAdmin();
