@@ -1888,12 +1888,58 @@ function installMainPortal() {
     );
   }
 
+  const menuToggle = $("portalMenuToggle");
+  const menu = $("portalMenu");
+  const menuBackdrop = $("portalMenuBackdrop");
+  const menuClose = $("portalMenuClose");
+
+  const closePortalMenu = () => {
+    if (menu) menu.hidden = true;
+    if (menuBackdrop) menuBackdrop.hidden = true;
+    if (menuToggle) {
+      menuToggle.setAttribute("aria-expanded", "false");
+      menuToggle.setAttribute("aria-label", "Abrir menú principal");
+    }
+  };
+
+  if (menuToggle && !menuToggle.dataset.bound) {
+    menuToggle.dataset.bound = "true";
+    menuToggle.addEventListener("click", () => {
+      const opening = menu ? menu.hidden : false;
+      if (menu) menu.hidden = !opening;
+      if (menuBackdrop) menuBackdrop.hidden = !opening;
+      menuToggle.setAttribute("aria-expanded", String(opening));
+      menuToggle.setAttribute(
+        "aria-label",
+        opening ? "Cerrar menú principal" : "Abrir menú principal"
+      );
+    });
+  }
+
+  if (menuBackdrop && !menuBackdrop.dataset.bound) {
+    menuBackdrop.dataset.bound = "true";
+    menuBackdrop.addEventListener("click", closePortalMenu);
+  }
+
+  if (menuClose && !menuClose.dataset.bound) {
+    menuClose.dataset.bound = "true";
+    menuClose.addEventListener("click", closePortalMenu);
+  }
+
+  if (!portal.dataset.escapeBound) {
+    portal.dataset.escapeBound = "true";
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closePortalMenu();
+    });
+  }
+
   if (!portal.dataset.bound) {
     portal.dataset.bound = "true";
 
     portal.addEventListener("click", event => {
       const item = event.target.closest("[data-system]");
       if (!item) return;
+      closePortalMenu();
 
       const system = String(
         item.dataset.system || ""
