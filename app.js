@@ -3649,7 +3649,7 @@ function renderTenantCatalogView() {
               <td><strong>${safe(product.nombre)}</strong><br><small>${safe(product.descripcion || "Sin descripción")}</small><br><small>${safe(product.sku || "Sin SKU")} · ${safe(product.unidad_medida || "pieza")}</small>
                 ${(product.imagenes || []).length ? `<div class="tc-photo-grid">${product.imagenes.map(photo=>`<div class="tc-photo">${photo.url ? `<img src="${safe(photo.url)}" alt="${safe(photo.texto_alternativo || product.nombre)}">` : ""}${canEdit ? `<button type="button" data-tc-action="photo-delete" data-id="${safe(photo.id)}" aria-label="Eliminar fotografía">×</button>` : ""}${photo.es_principal ? `<small>Principal</small>` : ""}</div>`).join("")}</div>` : ""}
               </td>
-              <td>${tenantCatalogFormatMoney(product.precio,catalog.moneda)}</td>
+              <td>${String(product.descripcion || "").includes("Precio pendiente de confirmar") ? "Por confirmar" : String(product.descripcion || "").includes("Precio ilustrativo") ? `${tenantCatalogFormatMoney(product.precio,catalog.moneda)} · Muestra` : tenantCatalogFormatMoney(product.precio,catalog.moneda)}</td>
               <td>${product.precio_mayoreo == null ? "—" : `${tenantCatalogFormatMoney(product.precio_mayoreo,catalog.moneda)}<br><small>Desde ${safe(product.minimo_mayoreo || "—")}</small>`}</td>
               <td>${safe(product.categoria_nombre || "—")}</td>
               <td>${(product.imagenes || []).length}</td>
