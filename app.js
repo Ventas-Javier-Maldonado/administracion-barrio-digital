@@ -2469,7 +2469,7 @@ function installMainPortal() {
 }
 
 /* =========================================
-   RESTAURACIÓN DE SESIÓN
+   RESTAURACIÓN DE SESIÓN Y ACTIVACIÓN
 ========================================= */
 
 async function restoreSession() {
@@ -2477,12 +2477,49 @@ async function restoreSession() {
 
   if (error) throw error;
 
-  if (!data.session) {
-    showMainPortal();
-    return;
-  }
+  if (!data.session) return false;
 
   await startApp();
+  return true;
+}
+
+/*
+ * Los enlaces de invitación y recuperación regresan con una sesión
+ * temporal en la URL. Esperamos a que Supabase termine de procesarla
+ * antes de decidir si mostramos el formulario de contraseña.
+ */
+async function waitForAuthCallbackSession(timeoutMs = 12000) {
+  let subscription;
+  let timer;
+
+  const sessionPromise = new Promise(resolve => {
+    const finish = session => {
+      if (session) resolve(session);
+    };
+
+    const result = bdSupabase.auth.onAuthStateChange((event, session) => {
+      if (
+        session &&
+        ["INITIAL_SESSION", "SIGNED_IN", "PASSWORD_RECOVERY", "TOKEN_REFRESHED"].includes(event)
+      ) {
+        finish(session);
+      }
+    });
+
+    subscription = result.data.subscription;
+    timer = window.setTimeout(() => resolve(null), timeoutMs);
+  });
+
+  try {
+    const { data, error } = await bdSupabase.auth.getSession();
+    if (error) throw error;
+    if (data.session) return data.session;
+
+    return await sessionPromise;
+  } finally {
+    window.clearTimeout(timer);
+    subscription?.unsubscribe();
+  }
 }
 
 /* =========================================
@@ -2491,41 +2528,45 @@ async function restoreSession() {
 
 (async function init() {
   try {
-    const params = new URLSearchParams(
-      window.location.search
+    const queryParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(
+      window.location.hash.replace(/^#/, "")
     );
 
-    const recovery = params.get("bd-recovery") === "1";
+    const callbackType =
+      queryParams.get("type") ||
+      hashParams.get("type") ||
+      "";
 
-    if (recovery) {
-      if ($("portalView")) {
-        $("portalView").hidden = true;
-      }
+    const accountSetup =
+      queryParams.get("bd-recovery") === "1" ||
+      ["invite", "recovery", "signup"].includes(callbackType);
 
-      if ($("appView")) {
-        $("appView").hidden = true;
-      }
+    const callbackError =
+      queryParams.get("error_description") ||
+      hashParams.get("error_description") ||
+      queryParams.get("error") ||
+      hashParams.get("error");
 
-      if ($("platformAdminView")) {
-        $("platformAdminView").hidden = true;
-      }
+    if (accountSetup) {
+      if ($("portalView")) $("portalView").hidden = true;
+      if ($("appView")) $("appView").hidden = true;
+      if ($("platformAdminView")) $("platformAdminView").hidden = true;
+      if ($("platformCatalogsView")) $("platformCatalogsView").hidden = true;
+      if ($("view-expedientes")) $("view-expedientes").hidden = true;
+      if ($("loginView")) $("loginView").hidden = false;
 
-      if ($("loginView")) {
-        $("loginView").hidden = false;
-      }
+      const session = await waitForAuthCallbackSession();
 
-      const { data, error } =
-        await bdSupabase.auth.getSession();
-
-      if (error) throw error;
-
-      if (data.session) {
+      if (session) {
         showRecoveryUpdate();
+        $("recoveryUpdateMessage").textContent =
+          "Cuenta confirmada. Crea una contraseña para terminar de activar tu acceso.";
       } else {
         returnToLogin();
-
-        $("loginMessage").textContent =
-          "El enlace de recuperación venció o no es válido. Solicita uno nuevo.";
+        $("loginMessage").textContent = callbackError
+          ? `No se pudo validar el enlace: ${callbackError}. Solicita una nueva invitación.`
+          : "No se pudo validar el enlace de activación. Solicita una nueva invitación y ábrela desde el correo más reciente.";
       }
 
       return;
@@ -2537,17 +2578,9 @@ async function restoreSession() {
   } catch (error) {
     console.error("Inicialización:", error);
 
-    if ($("loginView")) {
-      $("loginView").hidden = false;
-    }
-
-    if ($("appView")) {
-      $("appView").hidden = true;
-    }
-
-    if ($("portalView")) {
-      $("portalView").hidden = true;
-    }
+    if ($("loginView")) $("loginView").hidden = false;
+    if ($("appView")) $("appView").hidden = true;
+    if ($("portalView")) $("portalView").hidden = true;
 
     showError("loginMessage", error);
   }
