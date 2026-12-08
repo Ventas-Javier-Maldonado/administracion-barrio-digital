@@ -3026,6 +3026,7 @@ function renderPlatformCatalogDetail() {
   };
   const products = detail.productos || [];
   const categories = detail.categorias || [];
+  const canImportDonaEstela = business.id === "a88b6a83-34fc-4e34-9dfc-45b878168804" && products.length === 0 && categories.length === 0;
   const published = products.filter(product => product.publicado && product.estado === "activo").length;
   const active = products.filter(product => product.estado === "activo").length;
   const categoryOptions = [
@@ -3062,6 +3063,12 @@ function renderPlatformCatalogDetail() {
         </form>
         <div id="pcNotice" class="pc-notice" hidden></div>
       </section>
+      ${canImportDonaEstela ? `
+      <section class="pc-panel" style="margin-top:14px">
+        <h3 style="margin:0 0 8px">Preparación inicial de Doña Estela</h3>
+        <p style="margin:0 0 14px;color:#68758a">Carga controlada de 6 categorías, 36 productos, 9 mesas y una caja principal. Los productos quedarán ocultos y el catálogo seguirá como borrador. Tres precios permanecerán pendientes de confirmación.</p>
+        <button class="pc-button primary" type="button" data-pc-action="import-dona-estela">Importar datos iniciales</button>
+      </section>` : ""}
 
       <div class="pc-section-head"><h3>Productos del catálogo</h3><button class="pc-button primary" type="button" data-pc-action="product-new">Agregar producto</button></div>
       <section class="pc-panel">
@@ -3220,6 +3227,28 @@ async function platformCatalogHandleAction(action, id) {
 
   if (action === "refresh-detail") {
     await platformCatalogReload();
+    return;
+  }
+
+  if (action === "import-dona-estela") {
+    const expectedBusinessId = "a88b6a83-34fc-4e34-9dfc-45b878168804";
+    if (platformCatalogSelectedId !== expectedBusinessId) throw new Error("La importación está reservada exclusivamente para Doña Estela.");
+    if ((platformCatalogDetail?.productos || []).length || (platformCatalogDetail?.categorias || []).length) throw new Error("La importación se detuvo porque el catálogo ya contiene productos o categorías.");
+    const confirmed = window.confirm("Se cargarán 6 categorías, 36 productos, 9 mesas y una caja principal para Doña Estela. Los 36 productos quedarán ocultos, el catálogo seguirá en borrador y Tres sabores, Pozole y Menudo conservarán precio pendiente. ¿Deseas continuar?");
+    if (!confirmed) return;
+    const button = root.querySelector('[data-pc-action="import-dona-estela"]');
+    if (button) { button.disabled = true; button.textContent = "Importando…"; }
+    try {
+      const result = await platformCatalogRpc("bd_admin_importar_dona_estela", { p_negocio_id: expectedBusinessId });
+      if (result?.ok !== true) throw new Error("El servidor no confirmó la importación.");
+      await platformCatalogLoadDetail(expectedBusinessId);
+      const listData = await platformCatalogRpc("bd_admin_catalogos_listar");
+      platformCatalogRows = listData?.negocios || [];
+      const pending = Array.isArray(result.precios_pendientes) ? result.precios_pendientes.join(", ") : "Tres sabores, Pozole y Menudo";
+      platformCatalogNotice(`Importación completada: ${result.categorias_creadas} categorías, ${result.productos_creados} productos, ${result.mesas_creadas} mesas y ${result.cajas_creadas} caja. Sin productos publicados. Precios pendientes: ${pending}.`);
+    } finally {
+      if (button?.isConnected) { button.disabled = false; button.textContent = "Importar datos iniciales"; }
+    }
     return;
   }
 
