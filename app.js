@@ -4471,7 +4471,7 @@ function platformStageContent() {
       ${platformResult ? `
         <span class="pa-status">Negocio activo</span>
         <p>Registro completado. Espacio asignado: <strong>${safe(platformResult.negocio?.espacio_codigo || "—")}</strong>.</p>
-        <p>Invitación enviada a <strong>${safe(platformResult.propietario?.correo || "")}</strong>.</p>
+        <p>${platformResult.propietario?.invitacion_enviada ? `Enlace de activación enviado a <strong>${safe(platformResult.propietario?.correo || "")}</strong>.` : `La cuenta existente de <strong>${safe(platformResult.propietario?.correo || "")}</strong> quedó vinculada por autorización del Administrador General.`}</p>
         <p>Instalación: $1,350.00 · Mensualidad: $157.00 · Estado de instalación: pendiente de cobro.</p>
         <p>ID del negocio: ${safe(platformResult.negocio?.negocio_id || "—")}</p>
         <button class="pa-secondary" type="button" data-pa-action="new">Registrar otro negocio</button>
@@ -4651,19 +4651,24 @@ function showPlatformAdmin(options = {}) {
           return;
         }
 
-        const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nSe enviará invitación a ${platformDraft.propietario_correo}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
+        const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nEl correo autorizado del propietario será ${platformDraft.propietario_correo}.\nSi ya existe una cuenta, se vinculará únicamente porque tú capturaste ese correo; si no existe, se enviará el enlace para crear su contraseña.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
         if (!window.confirm(confirmText)) return;
 
         platformSubmitting = true;
         renderPlatformAdmin();
 
         try {
+          const inviteRedirect = new URL(window.location.href);
+          inviteRedirect.searchParams.set("bd-recovery", "1");
+          inviteRedirect.hash = "";
+
           const { data, error } = await bdSupabase.functions.invoke(
             "bd-admin-registrar-negocio",
             {
               body: {
                 ...platformDraft,
-                modulos: platformDraft.modulos
+                modulos: platformDraft.modulos,
+                redirect_to: inviteRedirect.toString()
               }
             }
           );
