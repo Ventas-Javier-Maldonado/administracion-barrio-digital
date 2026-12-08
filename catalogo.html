@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101820">
+  <meta name="description" content="Catálogo digital del negocio">
+  <title>Catálogo | Barrio Digital</title>
+  <link rel="stylesheet" href="./catalogo-publico.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <script src="./catalogo-publico.js" defer></script>
+</head>
+<body>
+  <main class="catalog-shell">
+    <header class="catalog-header">
+      <a class="brand" href="./" aria-label="Barrio Digital">
+        <span class="brand-mark">BD</span>
+        <span class="brand-copy"><strong>Barrio Digital</strong><small>Catálogo digital</small></span>
+      </a>
+      <button id="shareCatalog" class="share-button" type="button" hidden>Compartir catálogo</button>
+    </header>
+
+    <section id="catalogIntro" class="catalog-intro" aria-live="polite">
+      <p class="eyebrow">CATÁLOGO DIGITAL</p>
+      <h1>Cargando catálogo…</h1>
+      <p>Estamos preparando los productos.</p>
+    </section>
+
+    <section id="promotionSection" class="promotion-section" hidden>
+      <div class="section-heading"><div><p class="eyebrow">VIGENTES</p><h2>Promociones</h2></div></div>
+      <div id="promotionList" class="promotion-list"></div>
+    </section>
+
+    <section id="productsSection" class="products-section" hidden>
+      <div class="catalog-toolbar">
+        <div><p class="eyebrow">ENCUENTRA LO QUE BUSCAS</p><h2>Productos</h2></div>
+        <label class="search-wrap"><span class="sr-only">Buscar productos</span><input id="productSearch" type="search" placeholder="Buscar producto…"></label>
+      </div>
+      <nav id="categoryFilters" class="category-filters" aria-label="Filtrar por categoría"></nav>
+      <div id="productGrid" class="product-grid"></div>
+    </section>
+
+    <section id="catalogMessage" class="message-card" role="status" hidden></section>
+
+    <footer class="catalog-footer">
+      <span>Catálogo digital</span>
+      <span>Desarrollado con Barrio Digital</span>
+    </footer>
+  </main>
+</body>
+</html>
