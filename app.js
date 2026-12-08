@@ -3037,7 +3037,7 @@ function renderPlatformCatalogDetail() {
     <div class="pc-shell">
       <header class="pc-header">
         <div><p class="eyebrow">BARRIO DIGITAL / CATÁLOGOS</p><h1>Administrar catálogo</h1><p>Configuración y publicación del catálogo de este negocio.</p></div>
-        <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh-detail">Actualizar</button><button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
+        <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh-detail">Actualizar</button>${catalog.estado === "publicado" ? `<a class="pc-button primary" href="./catalogo.html?slug=${safe(catalog.slug)}" target="_blank" rel="noopener">Abrir catálogo público</a>` : ""}<button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
       </header>
       <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div>
       <section class="pc-stats">
