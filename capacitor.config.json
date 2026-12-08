@@ -1,0 +1,12 @@
+{
+  "appId": "mx.barriodigital.administracion",
+  "appName": "Barrio Administración",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#101820",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
