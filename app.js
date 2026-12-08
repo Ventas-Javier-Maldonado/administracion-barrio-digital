@@ -4233,21 +4233,37 @@ function platformReadFields() {
     platformDraft[input.dataset.paField] = input.value.trim();
   });
 
-  const modules = [];
+  /*
+   * Solo actualizar módulos cuando la pantalla actual contiene
+   * sus casillas. En las demás etapas deben conservarse.
+   */
+  const moduleInputs = root.querySelectorAll("[data-pa-module]");
 
-  root.querySelectorAll("[data-pa-module]:checked").forEach(input => {
-    modules.push(input.value);
-  });
+  if (moduleInputs.length) {
+    const modules = [];
 
-  platformDraft.modulos = modules;
+    root.querySelectorAll("[data-pa-module]:checked").forEach(input => {
+      modules.push(input.value);
+    });
 
-  const checks = {};
+    platformDraft.modulos = modules;
+  }
 
-  root.querySelectorAll("[data-pa-check]").forEach(input => {
-    checks[input.dataset.paCheck] = input.checked;
-  });
+  /*
+   * Las verificaciones también se conservan al cambiar de etapa
+   * cuando sus casillas no están presentes en el DOM.
+   */
+  const checkInputs = root.querySelectorAll("[data-pa-check]");
 
-  platformDraft.verificaciones = checks;
+  if (checkInputs.length) {
+    const checks = {};
+
+    checkInputs.forEach(input => {
+      checks[input.dataset.paCheck] = input.checked;
+    });
+
+    platformDraft.verificaciones = checks;
+  }
 }
 
 function platformField(key, label, type = "text", full = false) {
