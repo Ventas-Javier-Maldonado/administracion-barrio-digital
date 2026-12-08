@@ -5,6 +5,8 @@
   "description": "Aplicación Android de administración de Barrio Digital",
   "scripts": {
     "copy:web": "node scripts/copy-web.mjs",
+    "android:init": "npm run copy:web && cap add android",
+    "android:assets": "node scripts/prepare-android-assets.mjs && capacitor-assets generate --android --assetPath assets --iconBackgroundColor '#101820' --iconBackgroundColorDark '#101820' --splashBackgroundColor '#101820' --splashBackgroundColorDark '#101820'",
     "android:sync": "npm run copy:web && cap sync android",
     "android:open": "cap open android"
   },
@@ -13,6 +15,7 @@
     "@capacitor/core": "8.6.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.6.3"
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/assets": "4.0.0"
   }
 }
