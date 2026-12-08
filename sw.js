@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "barrio-administracion-v6";
+const CACHE_NAME = "barrio-administracion-v7";
 
 const CORE = [
   "./",
@@ -9,6 +9,9 @@ const CORE = [
   "./supabase.js",
   "./app.js",
   "./manifest.webmanifest",
+  "./catalogo.html",
+  "./catalogo-publico.css",
+  "./catalogo-publico.js",
   "./assets/icon-192.png",
   "./assets/icon-512.png"
 ];
@@ -79,8 +82,14 @@ self.addEventListener("fetch", event => {
           const response = await fetch(request);
 
           if (response && response.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put(INDEX_URL, response.clone());
+            const requestedPath = new URL(request.url).pathname;
+            const applicationPath = new URL("./", self.location.href).pathname;
+            const indexPath = new URL("./index.html", self.location.href).pathname;
+
+            if (requestedPath === applicationPath || requestedPath === indexPath) {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(INDEX_URL, response.clone());
+            }
           }
 
           return response;
