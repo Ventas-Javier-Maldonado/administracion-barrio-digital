@@ -3073,7 +3073,7 @@ function renderPlatformCatalogDetail() {
         <div><p class="eyebrow">BARRIO DIGITAL / CATÁLOGOS</p><h1>Administrar catálogo</h1><p>Configuración y publicación del catálogo de este negocio.</p></div>
         <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh-detail">Actualizar</button>${catalog.estado === "publicado" ? `<a class="pc-button primary" href="./catalogo.html?slug=${safe(catalog.slug)}" target="_blank" rel="noopener">Abrir catálogo público</a>` : ""}<button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
       </header>
-      <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div>
+      <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><div class="pc-header-actions"><button class="pc-button primary" type="button" data-pc-action="resend-confirmation" data-id="${safe(business.id)}">Reenviar confirmación</button><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div></div>
       <section class="pc-stats">
         <article class="pc-stat"><span>Productos activos</span><strong>${active}</strong></article>
         <article class="pc-stat"><span>Productos publicados</span><strong>${published}</strong></article>
@@ -3248,6 +3248,39 @@ async function platformCatalogHandleAction(action, id) {
   if (action === "open") {
     root.innerHTML = `<div class="pc-shell"><div class="pc-empty">Cargando el catálogo…</div></div>`;
     await platformCatalogLoadDetail(id);
+    return;
+  }
+
+  if (action === "resend-confirmation") {
+    if (!platformCatalogDetail?.negocio?.id || id !== platformCatalogDetail.negocio.id) {
+      throw new Error("No se pudo validar el negocio seleccionado.");
+    }
+    const button = root.querySelector('[data-pc-action="resend-confirmation"]');
+    if (!window.confirm(`Se enviará un nuevo correo al propietario registrado de ${platformCatalogDetail.negocio.nombre_comercial}. ¿Deseas continuar?`)) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Enviando…";
+    }
+    try {
+      const { data, error } = await bdSupabase.functions.invoke("bd-admin-reenviar-confirmacion", {
+        body: { negocio_id: id }
+      });
+      if (error) {
+        let message = error.message || "No se pudo enviar el correo.";
+        try {
+          const details = await error.context?.json?.();
+          if (details?.error) message = details.error;
+        } catch (_) {}
+        throw new Error(message);
+      }
+      if (!data?.ok) throw new Error(data?.error || "El servidor no confirmó el envío.");
+      platformCatalogNotice(data.message || "Correo enviado correctamente.");
+    } finally {
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.textContent = "Reenviar confirmación";
+      }
+    }
     return;
   }
 
