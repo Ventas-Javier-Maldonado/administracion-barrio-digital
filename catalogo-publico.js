@@ -56,7 +56,8 @@ function renderProducts() {
   const term = state.search.trim().toLocaleLowerCase("es-MX");
   const filtered = state.products.filter(product => {
     const categoryMatch = state.category === "all" || product.categoria_id === state.category;
-    const textMatch = [product.nombre, product.descripcion, product.categoria_nombre]
+    const categoryName = state.categories.find(category => category.id === product.categoria_id)?.nombre || product.categoria_nombre || "Producto";
+    const textMatch = [product.nombre, product.descripcion, categoryName]
       .some(value => String(value || "").toLocaleLowerCase("es-MX").includes(term));
     return categoryMatch && textMatch;
   });
@@ -69,7 +70,7 @@ function renderProducts() {
     const wholesale = state.catalog.mostrar_precios && product.precio_mayoreo != null
       ? '<div class="product-wholesale">Mayoreo: ' + escapeHtml(money(product.precio_mayoreo, state.catalog.moneda)) + ' · Desde ' + escapeHtml(product.minimo_mayoreo || "—") + '</div>'
       : "";
-    return '<article class="product-card"><div class="product-image">' + image + '</div><div class="product-info"><p class="product-category">' + escapeHtml(product.categoria_nombre || "Producto") + '</p><h3>' + escapeHtml(product.nombre) + '</h3><p class="product-description">' + escapeHtml(product.descripcion || "") + '</p>' + price + wholesale + '</div></article>';
+    return '<article class="product-card"><div class="product-image">' + image + '</div><div class="product-info"><p class="product-category">' + escapeHtml(state.categories.find(category => category.id === product.categoria_id)?.nombre || product.categoria_nombre || "Producto") + '</p><h3>' + escapeHtml(product.nombre) + '</h3><p class="product-description">' + escapeHtml(product.descripcion || "") + '</p>' + price + wholesale + '</div></article>';
   }).join("") : '<div class="message-card">No encontramos productos con esa búsqueda.</div>';
 }
 
