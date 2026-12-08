@@ -3001,7 +3001,10 @@ function renderPlatformCatalogListCards(term = "") {
         </div>
         <div class="pc-business-foot">
           <small>Negocio: ${safe(row.estado_negocio || "—")}</small>
-          <button class="pc-button ${enabled ? "primary" : ""}" type="button" data-pc-action="open" data-id="${safe(row.negocio_id)}" ${enabled ? "" : "disabled"}>Administrar catálogo</button>
+          <div class="pc-row-actions">
+            <button class="pc-button" type="button" data-pc-action="resend-confirmation" data-id="${safe(row.negocio_id)}">Reenviar confirmación</button>
+            <button class="pc-button ${enabled ? "primary" : ""}" type="button" data-pc-action="open" data-id="${safe(row.negocio_id)}" ${enabled ? "" : "disabled"}>Administrar catálogo</button>
+          </div>
         </div>
       </article>
     `;
@@ -3252,11 +3255,12 @@ async function platformCatalogHandleAction(action, id) {
   }
 
   if (action === "resend-confirmation") {
-    if (!platformCatalogDetail?.negocio?.id || id !== platformCatalogDetail.negocio.id) {
-      throw new Error("No se pudo validar el negocio seleccionado.");
-    }
-    const button = root.querySelector('[data-pc-action="resend-confirmation"]');
-    if (!window.confirm(`Se enviará un nuevo correo al propietario registrado de ${platformCatalogDetail.negocio.nombre_comercial}. ¿Deseas continuar?`)) return;
+    const businessRow = platformCatalogRows.find(row => row.negocio_id === id);
+    const businessName = businessRow?.nombre_comercial ||
+      (platformCatalogDetail?.negocio?.id === id ? platformCatalogDetail.negocio.nombre_comercial : "");
+    if (!businessName) throw new Error("No se pudo validar el negocio seleccionado.");
+    const button = [...root.querySelectorAll('[data-pc-action="resend-confirmation"]')].find(item => item.dataset.id === id);
+    if (!window.confirm(`Se enviará un nuevo correo al propietario registrado de ${businessName}. ¿Deseas continuar?`)) return;
     if (button) {
       button.disabled = true;
       button.textContent = "Enviando…";
