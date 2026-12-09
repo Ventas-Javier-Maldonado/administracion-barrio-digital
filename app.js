@@ -2488,6 +2488,39 @@ async function restoreSession() {
  * temporal en la URL. Esperamos a que Supabase termine de procesarla
  * antes de decidir si mostramos el formulario de contraseña.
  */
+async function processAuthCallback(queryParams, hashParams) {
+  const code = queryParams.get("code");
+  if (code) {
+    const { data, error } = await bdSupabase.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    return data.session;
+  }
+
+  const tokenHash = queryParams.get("token_hash");
+  const type = queryParams.get("type");
+  if (tokenHash && ["invite", "recovery", "signup", "email"].includes(type)) {
+    const { data, error } = await bdSupabase.auth.verifyOtp({
+      token_hash: tokenHash,
+      type
+    });
+    if (error) throw error;
+    return data.session;
+  }
+
+  const accessToken = hashParams.get("access_token");
+  const refreshToken = hashParams.get("refresh_token");
+  if (accessToken && refreshToken) {
+    const { data, error } = await bdSupabase.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken
+    });
+    if (error) throw error;
+    return data.session;
+  }
+
+  return null;
+}
+
 async function waitForAuthCallbackSession(timeoutMs = 20000) {
   let subscription;
   let timer;
@@ -2574,12 +2607,24 @@ async function waitForAuthCallbackSession(timeoutMs = 20000) {
       if ($("view-expedientes")) $("view-expedientes").hidden = true;
       if ($("loginView")) $("loginView").hidden = false;
 
-      const session = await waitForAuthCallbackSession();
+      let session = null;
 
-      if (session) {
+      if (!callbackError) {
+        try {
+          session = await processAuthCallback(queryParams, hashParams);
+        } catch (callbackSessionError) {
+          console.error("No se pudo procesar el enlace de acceso:", callbackSessionError);
+        }
+      }
+
+      if (!session && !callbackError) {
+        session = await waitForAuthCallbackSession();
+      }
+
+      if (session && !callbackError) {
         showRecoveryUpdate();
         $("recoveryUpdateMessage").textContent =
-          "Cuenta confirmada. Crea una contraseña para terminar de activar tu acceso.";
+          "Correo validado. Crea o restablece tu contraseña para terminar.";
       } else {
         returnToLogin();
         $("loginMessage").textContent = callbackError
