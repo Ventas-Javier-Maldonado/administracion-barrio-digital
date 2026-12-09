@@ -2488,7 +2488,7 @@ async function restoreSession() {
  * temporal en la URL. Esperamos a que Supabase termine de procesarla
  * antes de decidir si mostramos el formulario de contraseña.
  */
-async function waitForAuthCallbackSession(timeoutMs = 12000) {
+async function waitForAuthCallbackSession(timeoutMs = 20000) {
   let subscription;
   let timer;
 
@@ -2538,15 +2538,33 @@ async function waitForAuthCallbackSession(timeoutMs = 12000) {
       hashParams.get("type") ||
       "";
 
+    const hasAuthCallback =
+      queryParams.has("code") ||
+      queryParams.has("token_hash") ||
+      hashParams.has("access_token") ||
+      hashParams.has("refresh_token") ||
+      hashParams.has("error") ||
+      hashParams.has("error_description") ||
+      queryParams.has("error_code") ||
+      hashParams.has("error_code");
+
     const accountSetup =
       queryParams.get("bd-recovery") === "1" ||
-      ["invite", "recovery", "signup"].includes(callbackType);
+      ["invite", "recovery", "signup"].includes(callbackType) ||
+      hasAuthCallback;
+
+    const callbackErrorCode =
+      queryParams.get("error_code") ||
+      hashParams.get("error_code") ||
+      "";
 
     const callbackError =
-      queryParams.get("error_description") ||
-      hashParams.get("error_description") ||
-      queryParams.get("error") ||
-      hashParams.get("error");
+      callbackErrorCode === "otp_expired"
+        ? "El enlace venció o ya fue utilizado"
+        : queryParams.get("error_description") ||
+          hashParams.get("error_description") ||
+          queryParams.get("error") ||
+          hashParams.get("error");
 
     if (accountSetup) {
       if ($("portalView")) $("portalView").hidden = true;
@@ -2565,8 +2583,8 @@ async function waitForAuthCallbackSession(timeoutMs = 12000) {
       } else {
         returnToLogin();
         $("loginMessage").textContent = callbackError
-          ? `No se pudo validar el enlace: ${callbackError}. Solicita una nueva invitación.`
-          : "No se pudo validar el enlace de activación. Solicita una nueva invitación y ábrela desde el correo más reciente.";
+          ? `El enlace de acceso no es válido: ${callbackError}. Solicita un correo nuevo y abre únicamente el más reciente.`
+          : "No se pudo validar el enlace de acceso. Solicita un correo nuevo y abre únicamente el más reciente, una sola vez.";
       }
 
       return;
@@ -3002,7 +3020,7 @@ function renderPlatformCatalogListCards(term = "") {
         <div class="pc-business-foot">
           <small>Negocio: ${safe(row.estado_negocio || "—")}</small>
           <div class="pc-row-actions">
-            <button class="pc-button" type="button" data-pc-action="resend-confirmation" data-id="${safe(row.negocio_id)}">Reenviar confirmación</button>
+            <button class="pc-button" type="button" data-pc-action="resend-confirmation" data-id="${safe(row.negocio_id)}">Reenviar acceso</button>
             <button class="pc-button ${enabled ? "primary" : ""}" type="button" data-pc-action="open" data-id="${safe(row.negocio_id)}" ${enabled ? "" : "disabled"}>Administrar catálogo</button>
           </div>
         </div>
@@ -3076,7 +3094,7 @@ function renderPlatformCatalogDetail() {
         <div><p class="eyebrow">BARRIO DIGITAL / CATÁLOGOS</p><h1>Administrar catálogo</h1><p>Configuración y publicación del catálogo de este negocio.</p></div>
         <div class="pc-header-actions"><button class="pc-button" type="button" data-pc-action="refresh-detail">Actualizar</button>${catalog.estado === "publicado" ? `<a class="pc-button primary" href="./catalogo.html?slug=${safe(catalog.slug)}" target="_blank" rel="noopener">Abrir catálogo público</a>` : ""}<button class="pc-button" type="button" data-pc-action="back-admin">Volver a Administración central</button></div>
       </header>
-      <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><div class="pc-header-actions"><button class="pc-button primary" type="button" data-pc-action="resend-confirmation" data-id="${safe(business.id)}">Reenviar confirmación</button><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div></div>
+      <div class="pc-backline"><div><h2 class="pc-detail-title">${safe(business.nombre_comercial)}</h2><p class="pc-detail-subtitle">${safe(business.giro_comercial || "Giro no especificado")} · ${safe(business.estado || "Estado sin definir")} · ${safe(business.id)}</p></div><div class="pc-header-actions"><button class="pc-button primary" type="button" data-pc-action="resend-confirmation" data-id="${safe(business.id)}">Reenviar acceso</button><button class="pc-button" type="button" data-pc-action="back-list">← Volver a negocios</button></div></div>
       <section class="pc-stats">
         <article class="pc-stat"><span>Productos activos</span><strong>${active}</strong></article>
         <article class="pc-stat"><span>Productos publicados</span><strong>${published}</strong></article>
@@ -3260,7 +3278,7 @@ async function platformCatalogHandleAction(action, id) {
       (platformCatalogDetail?.negocio?.id === id ? platformCatalogDetail.negocio.nombre_comercial : "");
     if (!businessName) throw new Error("No se pudo validar el negocio seleccionado.");
     const button = [...root.querySelectorAll('[data-pc-action="resend-confirmation"]')].find(item => item.dataset.id === id);
-    if (!window.confirm(`Se enviará un nuevo correo al propietario registrado de ${businessName}. ¿Deseas continuar?`)) return;
+    if (!window.confirm(`Se enviará un nuevo enlace de acceso al propietario registrado de ${businessName}. ¿Deseas continuar?`)) return;
     if (button) {
       button.disabled = true;
       button.textContent = "Enviando…";
@@ -3282,7 +3300,7 @@ async function platformCatalogHandleAction(action, id) {
     } finally {
       if (button?.isConnected) {
         button.disabled = false;
-        button.textContent = "Reenviar confirmación";
+        button.textContent = "Reenviar acceso";
       }
     }
     return;
