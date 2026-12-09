@@ -4100,20 +4100,33 @@ async function tenantCatalogHandleSubmit(form) {
   }
 }
 
+const platformRustikPreset =
+  new URLSearchParams(window.location.search).get("alta") === "rustik";
+
 const platformDraft = {
-  nombre_comercial: "",
+  nombre_comercial: platformRustikPreset ? "LA RUSTI-K Food" : "",
   razon_social: "",
   rfc: "",
-  giro_comercial: "",
-  responsable: "",
+  giro_comercial: platformRustikPreset ? "Restaurante" : "",
+  responsable: platformRustikPreset ? "Responsable LA RUSTI-K" : "",
   telefono: "",
-  correo: "",
+  correo: platformRustikPreset ? "rodrigo.maldonado.photographer@gmail.com" : "",
   domicilio: "",
-  propietario_correo: "",
-  propietario_nombre: "",
-  modulos: [],
+  propietario_correo: platformRustikPreset ? "rodrigo.maldonado.photographer@gmail.com" : "",
+  propietario_nombre: platformRustikPreset ? "Titular LA RUSTI-K" : "",
+  modulos: platformRustikPreset ? ["catalogos", "inventario"] : [],
   verificaciones: {}
 };
+
+if (platformRustikPreset) {
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete("alta");
+  window.history.replaceState(
+    window.history.state,
+    "",
+    cleanUrl.pathname + cleanUrl.search + cleanUrl.hash
+  );
+}
 
 let platformStage = 1;
 let platformResult = null;
@@ -4602,8 +4615,9 @@ function platformStageContent() {
     <div class="pa-note">
       ${platformResult ? `
         <span class="pa-status">Negocio activo</span>
-        <p>Registro completado. Espacio asignado: <strong>${safe(platformResult.negocio?.espacio_codigo || "—")}</strong>.</p>
-        <p>Invitación enviada a <strong>${safe(platformResult.propietario?.correo || "")}</strong>.</p>
+        <p>Registro completado. Espacio privado asignado: <strong>${safe(platformResult.negocio?.espacio_codigo || "—")}</strong>.</p>
+        <p>${platformResult.propietario?.invitacion_enviada ? "Invitación enviada a" : "Cuenta existente vinculada:"} <strong>${safe(platformResult.propietario?.correo || "")}</strong>.</p>
+        ${platformResult.negocio?.perfil_reactivado ? "<p>El perfil global del titular fue reactivado para esta nueva alta. Las membresías y permisos de otros negocios conservan su estado independiente.</p>" : ""}
         <p>Instalación: $1,350.00 · Mensualidad: $157.00 · Estado de instalación: pendiente de cobro.</p>
         <p>ID del negocio: ${safe(platformResult.negocio?.negocio_id || "—")}</p>
         <button class="pa-secondary" type="button" data-pa-action="new">Registrar otro negocio</button>
