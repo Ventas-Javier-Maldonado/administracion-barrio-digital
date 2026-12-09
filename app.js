@@ -2617,9 +2617,8 @@ async function waitForAuthCallbackSession(timeoutMs = 20000) {
         }
       }
 
-      if (!session && !callbackError) {
-        session = await waitForAuthCallbackSession();
-      }
+      // No aceptamos una sesión guardada previamente como prueba de un enlace.
+      // La sesión debe proceder del código/token del correo que se está procesando.
 
       if (session && !callbackError) {
         showRecoveryUpdate();
