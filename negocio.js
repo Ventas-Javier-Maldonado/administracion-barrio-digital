@@ -483,7 +483,10 @@ function renderStaff() {
 
 function renderPromotions() {
   $("promotionsList").innerHTML = state.promotions.map(p =>
-    '<article class="promotion-card"><strong>' + esc(p.nombre) + '</strong><p>' + esc(p.codigo) + ' · ' + esc(p.tipo_promocion) + ' · ' + esc(p.valor ?? "") + '</p><p>' + dateTime(p.fecha_inicio) + ' — ' + dateTime(p.fecha_fin) + '</p><span class="pill ' + (p.estado === "activa" ? "good" : "warn") + '">' + esc(p.estado) + '</span><div class="row-actions" style="margin-top:10px"><button class="small-action" data-action="toggle-promotion" data-id="' + esc(p.id) + '" data-state="' + esc(p.estado) + '">' + (p.estado === "activa" ? "Pausar" : "Activar") + '</button></div></article>'
+    '<article class="promotion-card"><strong>' + esc(p.nombre) + '</strong><p>' + esc(p.codigo) + ' · ' + esc(p.tipo_promocion) + ' · ' + esc(p.valor ?? "") + '</p><p>' + dateTime(p.fecha_inicio) + ' — ' + dateTime(p.fecha_fin) + '</p><span class="pill ' + (p.estado === "activa" ? "good" : "warn") + '">' + esc(p.estado) + '</span><div class="row-actions" style="margin-top:10px">' +
+    (can("promociones.gestionar") ? '<button class="small-action" data-action="edit-promotion" data-id="' + esc(p.id) + '">Editar</button>' : '') +
+    (can("promociones.gestionar") ? '<button class="small-action" data-action="toggle-promotion" data-id="' + esc(p.id) + '" data-state="' + esc(p.estado) + '">' + (p.estado === "activa" ? "Pausar" : "Activar") + '</button>' : '') +
+    '</div></article>'
   ).join("") || '<div class="empty-state">No hay promociones registradas.</div>';
 }
 
@@ -841,44 +844,70 @@ async function inviteForm() {
   },"Enviar invitación");
 }
 
-function promotionForm() {
+function promotionForm(promotion = null) {
   const now = new Date();
   const end = new Date();
-  end.setDate(end.getDate()+30);
-  const local = d => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  const choices = state.products.map(p => ({value:p.id,label:p.nombre}));
-  openModal("Crear promoción",[
-    field("codigo","Código","text","PROMO-" + Math.random().toString(36).slice(2,7).toUpperCase(),{required:true}),
-    field("nombre","Nombre","text","",{required:true}),
-    field("tipo_promocion","Tipo","select","porcentaje",{choices:[
+  end.setDate(end.getDate() + 30);
+  const local = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+  const selected = new Set(promotion?.productos || []);
+  const productFields = state.products.map(p =>
+    '<label class="recipe-row"><input type="checkbox" name="promo_product_' + esc(p.id) + '" ' +
+    (selected.has(p.id) ? "checked" : "") + '><span><strong>' + esc(p.nombre) + '</strong><small>' + money(p.precio) + '</small></span></label>'
+  ).join("");
+  const fields = [
+    field("codigo","Código","text",promotion?.codigo || ("PROMO-" + Math.random().toString(36).slice(2,7).toUpperCase()),{required:true}),
+    field("nombre","Nombre","text",promotion?.nombre || "",{required:true}),
+    field("tipo_promocion","Tipo","select",promotion?.tipo_promocion || "porcentaje",{choices:[
       {value:"porcentaje",label:"Porcentaje"},
       {value:"monto_fijo",label:"Monto fijo"},
-      {value:"precio_especial",label:"Precio especial"}
+      {value:"precio_especial",label:"Precio especial"},
+      {value:"dos_por_uno",label:"Dos por uno"},
+      {value:"paquete",label:"Paquete"},
+      {value:"envio_gratis",label:"Envío gratis"}
     ]}),
-    field("valor","Valor","number",10,{min:0.01,step:"0.01"}),
-    field("fecha_inicio","Inicio","datetime-local",local(now),{required:true}),
-    field("fecha_fin","Fin","datetime-local",local(end),{required:true}),
-    field("descripcion","Descripción","textarea","",{full:true})
-  ].join(""), async values => {
+    field("valor","Valor","number",promotion?.valor ?? 10,{min:0,step:"0.01"}),
+    field("compra_minima","Compra mínima","number",promotion?.compra_minima ?? 0,{min:0,step:"0.01"}),
+    field("descuento_maximo","Descuento máximo","number",promotion?.descuento_maximo ?? "",{min:0,step:"0.01"}),
+    field("fecha_inicio","Inicio","datetime-local",promotion?.fecha_inicio ? local(new Date(promotion.fecha_inicio)) : local(now),{required:true}),
+    field("fecha_fin","Fin","datetime-local",promotion?.fecha_fin ? local(new Date(promotion.fecha_fin)) : local(end),{required:true}),
+    field("limite_usos_total","Límite de usos","number",promotion?.limite_usos_total ?? "",{min:1}),
+    field("limite_usos_cliente","Usos por cliente","number",promotion?.limite_usos_cliente ?? "",{min:1}),
+    field("descripcion","Descripción","textarea",promotion?.descripcion || "",{full:true}),
+    field("estado","Estado","select",promotion?.estado || "borrador",{choices:[
+      {value:"borrador",label:"Borrador"},{value:"programada",label:"Programada"},
+      {value:"activa",label:"Activa"},{value:"pausada",label:"Pausada"},
+      {value:"finalizada",label:"Finalizada"},{value:"cancelada",label:"Cancelada"}
+    ]}),
+    '<div class="full"><label>Productos incluidos</label><div class="recipe-list">' +
+      (productFields || '<p class="muted">No hay productos registrados.</p>') +
+    '</div></div>'
+  ].join("");
+  openModal(promotion ? "Editar promoción" : "Crear promoción",fields,async (values) => {
+    const checks=$("modalFields").querySelectorAll('input[type="checkbox"][name^="promo_product_"]');
+    const products=Array.from(checks).filter(c=>c.checked).map(c=>c.name.replace("promo_product_",""));
     await rpc("bd_catalogo_promocion_guardar",{
       p_negocio_id:requireBusiness(),
-      p_promocion_id:null,
+      p_promocion_id:promotion?.id || null,
       p_datos:{
         codigo:values.codigo,
         nombre:values.nombre,
         tipo_promocion:values.tipo_promocion,
-        valor:Number(values.valor),
+        valor:values.valor === "" ? null : Number(values.valor),
+        compra_minima:Number(values.compra_minima || 0),
+        descuento_maximo:values.descuento_maximo === "" ? null : Number(values.descuento_maximo),
         fecha_inicio:new Date(values.fecha_inicio).toISOString(),
         fecha_fin:new Date(values.fecha_fin).toISOString(),
-        descripcion:values.descripcion,
-        estado:"borrador",
-        productos:[],
-        dias_semana:[]
+        limite_usos_total:values.limite_usos_total === "" ? null : Number(values.limite_usos_total),
+        limite_usos_cliente:values.limite_usos_cliente === "" ? null : Number(values.limite_usos_cliente),
+        descripcion:values.descripcion || null,
+        estado:values.estado,
+        productos,
+        dias_semana:promotion?.dias_semana || [],
+        combinable:promotion?.combinable || false
       }
     });
-  });
+  },promotion ? "Guardar cambios" : "Crear promoción");
 }
-
 async function loadReports() {
   const result = await rpc("bd_reportes_resumen",{p_negocio_id:requireBusiness()});
   const payments = Array.isArray(result.pagos) ? result.pagos : [];
@@ -1296,6 +1325,10 @@ async function handleAction(button) {
     });
     await refreshAll();
     return;
+  }
+  if (action === "edit-promotion") {
+    const promotion = state.promotions.find(p => p.id === id);
+    if (promotion) return promotionForm(promotion);
   }
   if (action === "toggle-promotion") {
     const next = button.dataset.state === "activa" ? "pausada" : "activa";
