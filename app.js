@@ -2705,6 +2705,12 @@ async function bdIniciarAccesoMaestro() {
     showMainPortal();
     return;
   }
+  if (bdMasterDestination === "admin") {
+    bdMasterVerified = true;
+    showPlatformAdmin();
+    return;
+  }
+
   await bdIniciarFlujoMaestro();
 }
 
@@ -4658,6 +4664,45 @@ function renderPlatformAdmin() {
   `;
 }
 
+async function bdMasterVerifyForBusinessAlta() {
+  const { data: factors, error: factorsError } = await bdSupabase.auth.mfa.listFactors();
+  if (factorsError) throw factorsError;
+
+  const factor = (factors?.totp || []).find(item => item.status === "verified");
+  if (!factor) {
+    throw new Error("La cuenta maestra no tiene un autenticador de dos pasos verificado.");
+  }
+
+  const { data: challenge, error: challengeError } = await bdSupabase.auth.mfa.challenge({
+    factorId: factor.id
+  });
+  if (challengeError) throw challengeError;
+
+  const code = window.prompt("Para registrar este negocio, abre tu aplicación autenticadora e introduce el código vigente de 6 dígitos.");
+  if (!code) return false;
+
+  if (!/^\\d{6}$/.test(code.trim())) {
+    throw new Error("El código debe contener exactamente 6 dígitos.");
+  }
+
+  const { error: verifyError } = await bdSupabase.auth.mfa.verify({
+    factorId: factor.id,
+    challengeId: challenge.id,
+    code: code.trim()
+  });
+  if (verifyError) throw verifyError;
+
+  const { data: assurance, error: assuranceError } =
+    await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assuranceError) throw assuranceError;
+
+  if (assurance.currentLevel !== "aal2") {
+    throw new Error("No se confirmó la verificación de dos pasos. No se registró el negocio.");
+  }
+
+  return true;
+}
+
 function showPlatformAdmin(options = {}) {
   if (!bdMasterVerified) {
     bdIniciarAccesoMaestro().catch(error => {
@@ -4758,6 +4803,14 @@ function showPlatformAdmin(options = {}) {
 
         const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nSe enviará invitación a ${platformDraft.propietario_correo}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
         if (!window.confirm(confirmText)) return;
+
+        try {
+          const verified = await bdMasterVerifyForBusinessAlta();
+          if (!verified) return;
+        } catch (securityError) {
+          notify(securityError.message || "No se pudo verificar la cuenta maestra.", true);
+          return;
+        }
 
         platformSubmitting = true;
         renderPlatformAdmin();
