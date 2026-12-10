@@ -1354,6 +1354,42 @@ async function handleAction(button) {
   }
 }
 
+let pendingMfaFactorId = null;
+let pendingMfaChallengeId = null;
+
+async function requireAal2() {
+  const { data, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error) throw error;
+  if (data.currentLevel === "aal2") return true;
+  if (data.nextLevel !== "aal2") return true;
+
+  const { data: factorsData, error: factorsError } = await sb.auth.mfa.listFactors();
+  if (factorsError) throw factorsError;
+  const verifiedTotp = (factorsData.totp || []).find(factor => factor.status === "verified");
+  if (!verifiedTotp) {
+    throw new Error("Esta cuenta requiere verificación en dos pasos, pero no tiene un factor TOTP verificado. No se modificó la seguridad de la cuenta.");
+  }
+
+  const { data: challengeData, error: challengeError } = await sb.auth.mfa.challenge({
+    factorId: verifiedTotp.id
+  });
+  if (challengeError) throw challengeError;
+
+  pendingMfaFactorId = verifiedTotp.id;
+  pendingMfaChallengeId = challengeData.id;
+  $("loginForm").hidden = true;
+  $("inviteForm").hidden = true;
+  $("mfaForm").hidden = false;
+  $("mfaCode").value = "";
+  $("authMessage").textContent = "";
+  $("mfaMessage").textContent = "Escribe el código de 6 dígitos de tu aplicación autenticadora.";
+  $("authScreen").hidden = false;
+  $("workspace").hidden = true;
+  $("noBusinessScreen").hidden = true;
+  $("mfaCode").focus();
+  return false;
+}
+
 async function startSession() {
   const { data, error } = await sb.auth.getUser();
   if (error) throw error;
@@ -1382,9 +1418,48 @@ $("loginForm").addEventListener("submit",async event => {
       password:$("password").value
     });
     if (error) throw error;
-    await startSession();
+    if (await requireAal2()) await startSession();
   } catch (error) {
     showAuthMessage(error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("mfaForm").addEventListener("submit",async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const code = $("mfaCode").value.replace(/\\s/g,"");
+  if (!/^\\d{6}$/.test(code)) {
+    $("mfaMessage").textContent = "Escribe los 6 dígitos del código.";
+    return;
+  }
+  button.disabled = true;
+  $("mfaMessage").textContent = "Verificando segundo factor…";
+  try {
+    if (!pendingMfaFactorId || !pendingMfaChallengeId) {
+      throw new Error("La verificación expiró. Inicia sesión nuevamente.");
+    }
+    const { error } = await sb.auth.mfa.verify({
+      factorId: pendingMfaFactorId,
+      challengeId: pendingMfaChallengeId,
+      code
+    });
+    if (error) throw error;
+    const { data: assurance, error: assuranceError } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw assuranceError;
+    if (assurance.currentLevel !== "aal2") {
+      throw new Error("No se pudo confirmar el nivel de seguridad AAL2. Intenta nuevamente.");
+    }
+    pendingMfaFactorId = null;
+    pendingMfaChallengeId = null;
+    $("mfaForm").hidden = true;
+    $("mfaMessage").textContent = "";
+    await startSession();
+  } catch (error) {
+    $("mfaMessage").textContent = error.message || String(error);
+    $("mfaCode").value = "";
+    $("mfaCode").focus();
   } finally {
     button.disabled = false;
   }
