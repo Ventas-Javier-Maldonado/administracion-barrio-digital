@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "barrio-administracion-v9";
+const CACHE_NAME = "barrio-administracion-v10";
 
 const CORE = [
   "./",
@@ -8,6 +8,12 @@ const CORE = [
   "./styles.css",
   "./supabase.js",
   "./app.js",
+  "./negocio.html",
+  "./negocio.css",
+  "./negocio.js",
+  "./suscripciones.html",
+  "./suscripciones.css",
+  "./suscripciones.js",
   "./manifest.webmanifest",
   "./catalogo.html",
   "./catalogo-publico.css",
