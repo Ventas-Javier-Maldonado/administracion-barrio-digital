@@ -799,3 +799,65 @@ td small {
   color: var(--muted);
   font-size: 9px;
 }
+
+.purchase-list {
+  display: grid;
+  gap: 7px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.purchase-head, .purchase-row {
+  display: grid;
+  grid-template-columns: minmax(180px,1.7fr) repeat(3,minmax(80px,1fr));
+  align-items: center;
+  gap: 8px;
+}
+.purchase-head {
+  padding: 5px 8px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.purchase-row {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.purchase-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.purchase-row label input[type="checkbox"] {
+  width: 16px;
+  min-height: 16px;
+  flex: 0 0 auto;
+}
+.purchase-row strong, .purchase-row small {
+  display: block;
+}
+.purchase-row strong {
+  font-size: 11px;
+}
+.purchase-row small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.purchase-row input[type="number"] {
+  min-height: 34px;
+  padding: 6px 8px;
+}
+@media (max-width: 620px) {
+  .purchase-head {
+    display: none;
+  }
+  .purchase-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .purchase-row label {
+    grid-column: 1 / -1;
+  }
+}
