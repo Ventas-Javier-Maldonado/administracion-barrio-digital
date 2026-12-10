@@ -861,3 +861,15 @@ td small {
     grid-column: 1 / -1;
   }
 }
+
+
+/* Verificación multifactor */
+#mfaCode {
+  letter-spacing: 0.28em;
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+#mfaMessage {
+  min-height: 1.4em;
+}
