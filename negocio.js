@@ -135,7 +135,7 @@ function applyPermissions() {
   $("newInsumo").hidden = !can("inventario.editar");
   $("newSupplier").hidden = !can("compras.crear");
   $("newPurchase").hidden = !can("compras.crear");
-  $("enableDriver").hidden = !can("entregas.asignar");
+  $("enableDriver").hidden = !(can("entregas.asignar") && can("empleados.ver"));
   $("newFinanceAccount").hidden = !can("finanzas.gestionar");
   $("newFinanceMovement").hidden = !can("finanzas.gestionar");
   $("addTable").hidden = !can("mesas.gestionar");
@@ -1081,7 +1081,7 @@ function financeMovementForm() {
       { value: "ingreso", label: "Ingreso" }, { value: "egreso", label: "Egreso" },
       { value: "transferencia", label: "Transferencia entre cuentas" }
     ] }),
-    field("cuenta_id", "Cuenta de origen", "select", "", { choices: state.financeAccounts.map(a => ({ value: a.id, label: a.nombre + " · " + money(a.saldo) })) }),
+    field("cuenta_id", "Cuenta de origen", "select", "", { required: true, choices: state.financeAccounts.map(a => ({ value: a.id, label: a.nombre + " · " + money(a.saldo) })) }),
     field("cuenta_destino_id", "Cuenta destino (solo transferencia)", "select", "", { choices: [{ value: "", label: "No aplica" }, ...state.financeAccounts.map(a => ({ value: a.id, label: a.nombre }))] }),
     field("concepto", "Concepto", "text", "", { required: true, full: true }),
     field("monto", "Importe", "number", 0, { min: 0.01, step: "0.01", required: true }),
