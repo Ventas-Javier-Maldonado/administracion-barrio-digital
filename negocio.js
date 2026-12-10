@@ -1,0 +1,964 @@
+/* Barrio Digital | Administrador operativo del negocio */
+"use strict";
+
+const SUPABASE_URL = "https://ujcdbtxsdqzteterqgzx.supabase.co";
+const SUPABASE_KEY = "sb_publishable_EaTIwSrBCov2hLpj-7uCGA_qD-6tu82";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true,
+    flowType: "implicit"
+  }
+});
+
+const $ = id => document.getElementById(id);
+const state = {
+  user: null,
+  subscription: null,
+  businesses: [],
+  business: null,
+  identity: null,
+  permissions: [],
+  products: [],
+  categories: [],
+  movements: [],
+  tables: [],
+  cash: null,
+  openOrders: [],
+  employees: [],
+  roles: [],
+  insumos: [],
+  promotions: [],
+  currentView: "home"
+};
+
+const money = value => new Intl.NumberFormat("es-MX", {
+  style: "currency",
+  currency: "MXN"
+}).format(Number(value || 0));
+
+const dateTime = value => value ? new Date(value).toLocaleString("es-MX", {
+  dateStyle: "short",
+  timeStyle: "short"
+}) : "—";
+
+const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[char]));
+
+const uuid = () => crypto.randomUUID();
+
+async function rpc(name, args = {}) {
+  const { data, error } = await sb.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+function can(permission) {
+  return state.permissions.includes(permission);
+}
+
+function notify(message, error = false) {
+  const el = $("notice");
+  el.textContent = message;
+  el.classList.toggle("error", error);
+  el.hidden = false;
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => { el.hidden = true; }, 5500);
+}
+
+function showAuthMessage(message, error = true) {
+  $("authMessage").textContent = message;
+  $("authMessage").style.color = error ? "#b53c43" : "#16845e";
+}
+
+function requireBusiness() {
+  if (!state.business?.negocio_id) throw new Error("No hay un negocio seleccionado.");
+  return state.business.negocio_id;
+}
+
+function setView(view) {
+  state.currentView = view;
+  document.querySelectorAll(".view").forEach(el => {
+    el.hidden = el.id !== "view-" + view;
+  });
+  document.querySelectorAll(".nav-button").forEach(el => {
+    el.classList.toggle("active", el.dataset.view === view);
+  });
+  const labels = {
+    home: "Resumen",
+    catalog: "Catálogo",
+    inventory: "Inventario",
+    tables: "Mesas y consumo",
+    orders: "Pedidos",
+    cash: "Caja y ventas",
+    staff: "Empleados",
+    promotions: "Promociones",
+    reports: "Reportes"
+  };
+  $("pageTitle").textContent = labels[view] || "Mi negocio";
+  $("sidebar").classList.remove("open");
+}
+
+function applyPermissions() {
+  const navMap = {
+    catalog: ["catalogos.ver", "catalogos.editar", "catalogos.publicar"],
+    inventory: ["inventario.ver", "inventario.editar", "inventario.movimientos"],
+    tables: ["mesas.ver", "mesas.gestionar", "pedidos.gestionar"],
+    orders: ["pedidos.ver", "pedidos.gestionar", "ventas.crear"],
+    cash: ["caja.ver", "caja.abrir", "caja.movimientos", "caja.cerrar"],
+    staff: ["empleados.ver", "empleados.crear", "empleados.editar", "empleados.asignar_roles"],
+    promotions: ["promociones.ver", "promociones.gestionar"],
+    reports: ["reportes.ver"]
+  };
+  Object.entries(navMap).forEach(([view, keys]) => {
+    const button = document.querySelector('[data-view="' + view + '"]');
+    if (button) button.hidden = !keys.some(can);
+  });
+  $("newProduct").hidden = !can("catalogos.editar");
+  $("newCategory").hidden = !can("catalogos.editar");
+  $("newStockMovement").hidden = !can("inventario.movimientos");
+  $("newInsumo").hidden = !can("inventario.editar");
+  $("addTable").hidden = !can("mesas.gestionar");
+  $("newOrder").hidden = !can("pedidos.gestionar");
+  $("cashOpen").hidden = !can("caja.abrir");
+  $("cashMovement").hidden = !can("caja.movimientos");
+  $("inviteEmployee").hidden = !(can("empleados.crear") && can("empleados.asignar_roles"));
+  $("newPromotion").hidden = !can("promociones.gestionar");
+}
+
+async function loadBusinesses() {
+  state.subscription = await rpc("bd_mi_suscripcion");
+  state.businesses = await rpc("bd_mis_negocios");
+  if (!Array.isArray(state.businesses)) state.businesses = [];
+
+  if (!state.businesses.length) {
+    $("workspace").hidden = true;
+    $("authScreen").hidden = true;
+    $("noBusinessScreen").hidden = false;
+    const active = state.subscription?.tiene_suscripcion === true;
+    $("emptyTitle").textContent = active
+      ? "Tu suscripción está activa"
+      : "Todavía no hay un negocio asignado";
+    $("emptyDescription").textContent = active
+      ? "Tu cuenta ya tiene acceso a Barrio Digital. El espacio del negocio aparecerá cuando se vincule a tu suscripción."
+      : "Esta cuenta no tiene una suscripción activa ni un negocio asignado. Solicita al administrador de Barrio Digital que vincule tu cuenta.";
+    return false;
+  }
+
+  const previous = state.business?.negocio_id;
+  state.business = state.businesses.find(b => b.negocio_id === previous) || state.businesses[0];
+
+  $("businessSelect").innerHTML = state.businesses.map(b =>
+    '<option value="' + esc(b.negocio_id) + '">' + esc(b.nombre_comercial) + '</option>'
+  ).join("");
+  $("businessSelect").value = state.business.negocio_id;
+  $("businessSelect").disabled = state.businesses.length < 2;
+  return true;
+}
+
+async function loadIdentity() {
+  state.identity = await rpc("bd_negocio_identidad", { p_negocio_id: requireBusiness() });
+  state.permissions = Array.isArray(state.identity?.permissions) ? state.identity.permissions : [];
+  $("userRole").textContent = state.identity?.role || "Usuario autorizado";
+  applyPermissions();
+}
+
+async function loadCatalog() {
+  const permitted = can("catalogos.ver") || can("catalogos.editar") ||
+    can("catalogos.publicar") || can("promociones.ver") || can("promociones.gestionar");
+  if (!permitted) return;
+
+  const panel = await rpc("bd_catalogo_obtener_panel", { p_negocio_id: requireBusiness() });
+  state.promotions = Array.isArray(panel?.promociones) ? panel.promociones : [];
+  const catalogProducts = Array.isArray(panel?.productos) ? panel.productos : [];
+  const catalogCategories = Array.isArray(panel?.categorias) ? panel.categorias : [];
+  if (catalogProducts.length || !state.products.length) {
+    state.products = catalogProducts;
+  }
+  if (catalogCategories.length || !state.categories.length) {
+    state.categories = catalogCategories;
+  }
+}
+
+async function loadInventory() {
+  if (!(can("inventario.ver") || can("inventario.editar") || can("inventario.movimientos"))) return;
+  const tasks = [];
+  if (can("inventario.ver") || can("inventario.editar")) {
+    tasks.push(rpc("bd_listar_productos", { p_negocio_id: requireBusiness() }).then(data => {
+      const catalog = new Map(state.products.map(p => [p.id, p]));
+      state.products = (data || []).map(p => ({ ...(catalog.get(p.id) || {}), ...p }));
+    }));
+    tasks.push(rpc("bd_listar_categorias", { p_negocio_id: requireBusiness() }).then(data => {
+      state.categories = data || [];
+    }));
+  }
+  if (can("inventario.ver") || can("inventario.movimientos")) {
+    tasks.push(rpc("bd_listar_movimientos_inventario", { p_negocio_id: requireBusiness() }).then(data => {
+      state.movements = data || [];
+    }));
+  }
+  if (can("inventario.editar")) {
+    tasks.push(rpc("bd_insumos_listar", { p_negocio_id: requireBusiness() }).then(data => {
+      state.insumos = Array.isArray(data?.insumos) ? data.insumos : Array.isArray(data) ? data : [];
+    }).catch(() => { state.insumos = []; }));
+  }
+  await Promise.allSettled(tasks);
+}
+
+async function loadTables() {
+  if (!(can("mesas.ver") || can("mesas.gestionar") || can("pedidos.gestionar"))) return;
+  state.tables = await rpc("bd_mesas_listar", { p_negocio_id: requireBusiness() });
+  if (!Array.isArray(state.tables)) state.tables = [];
+}
+
+async function loadCash() {
+  if (!(can("caja.ver") || can("caja.abrir") || can("caja.movimientos") || can("caja.cerrar"))) return;
+  const tasks = [];
+  if (can("caja.ver")) {
+    tasks.push(rpc("bd_caja_estado", { p_negocio_id: requireBusiness() }).then(data => { state.cash = data; }));
+    tasks.push(rpc("bd_caja_cuentas_abiertas", { p_negocio_id: requireBusiness() }).then(data => {
+      state.openOrders = Array.isArray(data) ? data : [];
+    }));
+  }
+  await Promise.allSettled(tasks);
+}
+
+async function loadEmployees() {
+  if (!(can("empleados.ver") || can("empleados.editar") || can("empleados.asignar_roles"))) return;
+  state.employees = await rpc("bd_listar_empleados", {
+    p_negocio_id: requireBusiness(),
+    p_incluir_inactivos: true
+  });
+  state.employees = state.employees || [];
+}
+
+async function refreshAll() {
+  await loadIdentity();
+  await Promise.allSettled([loadCatalog(), loadInventory(), loadTables(), loadCash(), loadEmployees()]);
+  renderAll();
+}
+
+async function signedImage(path) {
+  if (!path) return "";
+  const { data, error } = await sb.storage.from("bd-catalogos").createSignedUrl(path, 3600);
+  return error ? "" : data?.signedUrl || "";
+}
+
+async function renderProducts() {
+  const body = $("productsBody");
+  if (!body) return;
+  const term = $("productSearch").value.trim().toLowerCase();
+  const filter = $("productFilter").value;
+  const rows = state.products.filter(p => {
+    if (filter === "active" && p.estado !== "activo") return false;
+    if (filter === "inactive" && p.estado === "activo") return false;
+    if (filter === "unpublished" && p.publicado === true) return false;
+    return [p.nombre, p.sku, p.codigo_barras, p.descripcion].some(v =>
+      String(v || "").toLowerCase().includes(term)
+    );
+  });
+  const html = await Promise.all(rows.map(async p => {
+    const mainImage = (p.imagenes || []).find(i => i.es_principal) || (p.imagenes || [])[0];
+    const imageUrl = await signedImage(mainImage?.ruta_storage);
+    const category = state.categories.find(c => c.id === p.categoria_id);
+    return '<tr>' +
+      '<td><div class="product-cell">' +
+      (imageUrl ? '<img class="product-image" src="' + esc(imageUrl) + '" alt="">' : '<div class="product-image"></div>') +
+      '<div><strong>' + esc(p.nombre) + '</strong><small>' + esc(p.sku || p.descripcion || "Sin código") + '</small></div></div></td>' +
+      '<td>' + esc(category?.nombre || p.categoria_nombre || "—") + '</td>' +
+      '<td>' + money(p.precio) + '</td>' +
+      '<td>' + esc(p.existencia_actual ?? 0) + ' ' + esc(p.unidad_medida || "") + '</td>' +
+      '<td><span class="pill ' + (p.publicado ? "good" : "warn") + '">' + (p.publicado ? "Publicado" : "Borrador") + '</span></td>' +
+      '<td><span class="pill ' + (p.estado === "activo" ? "good" : "bad") + '">' + esc(p.estado) + '</span></td>' +
+      '<td><div class="row-actions">' +
+      (can("catalogos.editar") ? '<button class="small-action" data-action="edit-product" data-id="' + esc(p.id) + '">Editar</button>' : '') +
+      (can("catalogos.editar") ? '<button class="small-action" data-action="toggle-product" data-id="' + esc(p.id) + '">' + (p.estado === "activo" ? "Ocultar" : "Activar") + '</button>' : '') +
+      (can("catalogos.publicar") ? '<button class="small-action" data-action="publish-product" data-id="' + esc(p.id) + '">' + (p.publicado ? "Retirar" : "Publicar") + '</button>' : '') +
+      '</div></td></tr>';
+  }));
+  body.innerHTML = html.join("") || '<tr><td colspan="7"><div class="empty-state">No hay productos registrados.</div></td></tr>';
+}
+
+function renderCategories() {
+  $("categoriesList").innerHTML = state.categories.map(c =>
+    '<article class="category-card"><strong>' + esc(c.nombre) + '</strong><p>' + esc(c.descripcion || "Sin descripción") + '</p><span class="pill ' + (c.estado === "activa" || c.estado === "activo" ? "good" : "bad") + '">' + esc(c.estado) + '</span>' +
+    (can("catalogos.editar") ? '<div class="row-actions" style="margin-top:10px"><button class="small-action" data-action="edit-category" data-id="' + esc(c.id) + '">Editar</button><button class="small-action" data-action="toggle-category" data-id="' + esc(c.id) + '">' + ((c.estado === "activa" || c.estado === "activo") ? "Desactivar" : "Activar") + '</button></div>' : '') +
+    '</article>'
+  ).join("") || '<div class="empty-state">Todavía no hay categorías.</div>';
+}
+
+function renderInventory() {
+  $("stockBody").innerHTML = state.products.map(p => {
+    const low = Number(p.existencia_actual || 0) <= Number(p.existencia_minima || 0);
+    return '<tr><td><strong>' + esc(p.nombre) + '</strong></td><td>' + esc(p.existencia_actual ?? 0) + '</td><td>' + esc(p.existencia_minima ?? 0) + '</td><td>' + esc(p.unidad_medida || "") + '</td><td><span class="pill ' + (low ? "warn" : "good") + '">' + (low ? "Revisar" : "Correcto") + '</span></td></tr>';
+  }).join("") || '<tr><td colspan="5"><div class="empty-state">No hay productos.</div></td></tr>';
+
+  $("movementBody").innerHTML = state.movements.map(m =>
+    '<tr><td>' + dateTime(m.creado_en) + '</td><td>' + esc(m.producto_nombre || m.nombre_producto || "Producto") + '</td><td>' + esc(m.tipo) + '</td><td>' + esc(m.cantidad) + '</td><td>' + esc(m.existencia_anterior ?? "—") + '</td><td>' + esc(m.existencia_nueva ?? "—") + '</td><td>' + esc(m.motivo || m.referencia || "—") + '</td></tr>'
+  ).join("") || '<tr><td colspan="7"><div class="empty-state">No hay movimientos.</div></td></tr>';
+
+  $("insumosList").innerHTML = state.insumos.map(i =>
+    '<article class="category-card"><strong>' + esc(i.nombre) + '</strong><p>' + esc(i.stock_actual ?? i.existencia_actual ?? 0) + ' ' + esc(i.unidad_base || "") + ' · mínimo ' + esc(i.stock_minimo ?? 0) + '</p><button class="small-action" data-action="move-insumo" data-id="' + esc(i.id) + '">Registrar movimiento</button></article>'
+  ).join("") || '<div class="empty-state">No hay insumos registrados.</div>';
+}
+
+function renderTables() {
+  $("tablesGrid").innerHTML = state.tables.map(t => {
+    const items = Array.isArray(t.items) ? t.items : [];
+    return '<article class="table-card"><div style="display:flex;justify-content:space-between;gap:8px"><h3>' + esc(t.nombre || ("Mesa " + t.numero)) + '</h3><span class="pill ' + (t.abierta ? "warn" : "good") + '">' + (t.abierta ? "Abierta" : "Disponible") + '</span></div>' +
+      '<p>' + (t.abierta ? "Abierta " + dateTime(t.abierta_en) : "Sin cuenta abierta") + '</p>' +
+      '<div class="table-items">' + (items.length ? items.map(i => '<div><span>' + esc(i.name) + ' × ' + esc(i.qty) + '</span><strong>' + money(Number(i.price) * Number(i.qty)) + '</strong></div>').join("") : '<span class="muted">Sin consumo registrado.</span>') + '</div>' +
+      '<div class="row-actions">' +
+      (!t.abierta && can("mesas.gestionar") ? '<button class="small-action" data-action="open-table" data-number="' + esc(t.numero) + '">Abrir mesa</button>' : '') +
+      (can("pedidos.gestionar") ? '<button class="small-action" data-action="add-table-item" data-number="' + esc(t.numero) + '">Agregar consumo</button>' : '') +
+      (t.abierta && can("mesas.ver") ? '<button class="small-action" data-action="request-bill" data-number="' + esc(t.numero) + '" data-account="' + esc(t.cuenta_id) + '">Solicitar cuenta</button>' : '') +
+      '</div></article>';
+  }).join("") || '<div class="empty-state">No hay mesas. Agrega la primera mesa para comenzar.</div>';
+}
+
+function renderCash() {
+  const session = state.cash?.session;
+  const summary = state.cash?.summary || {};
+  $("cashPanel").innerHTML = session
+    ? '<div><h3>Caja abierta</h3><p>Inicio: ' + dateTime(session.opened_at) + ' · Fondo inicial: ' + money(session.opening_cash) + '</p></div><span class="pill good">En operación</span>'
+    : '<div><h3>Caja cerrada</h3><p>Abre una sesión para registrar ventas, ingresos, gastos y retiros.</p></div><span class="pill warn">Sin sesión</span>';
+  const cards = [
+    ["Ventas efectivo", summary.cash_sales],
+    ["Tarjeta", summary.card_sales],
+    ["Transferencias", summary.transfer_sales],
+    ["Efectivo esperado", summary.expected_cash]
+  ];
+  $("cashSummary").innerHTML = cards.map(([label,value]) =>
+    '<article class="stat-card"><span>' + label + '</span><strong>' + money(value) + '</strong></article>'
+  ).join("");
+  $("cashOpen").hidden = !!session || !can("caja.abrir");
+  $("cashMovement").hidden = !session || !can("caja.movimientos");
+}
+
+function renderOrders() {
+  $("openOrdersBody").innerHTML = state.openOrders.map(o =>
+    '<tr><td><strong>' + esc(o.folio) + '</strong></td><td>' + esc(o.name || "Cliente") + '</td><td>' + esc(o.tipo || o.service || "") + '</td><td>' + money(o.total) + '</td><td>' + dateTime(o.opened_at) + '</td><td><button class="small-action" data-action="pay-order" data-id="' + esc(o.id) + '>Cobrar</button></td></tr>'
+  ).join("") || '<tr><td colspan="6"><div class="empty-state">No hay pedidos pendientes de cobro.</div></td></tr>';
+}
+
+function renderStaff() {
+  $("staffBody").innerHTML = state.employees.map(e =>
+    '<tr><td><strong>' + esc(e.nombre || e.usuario_id) + '</strong></td><td>' + esc(e.codigo_personal || "—") + '</td><td>' + esc(e.puesto || "—") + '</td><td><span class="pill ' + (e.estado_personal === "activo" ? "good" : "bad") + '">' + esc(e.estado_personal) + '</span></td><td><button class="small-action" data-action="toggle-employee" data-id="' + esc(e.usuario_id) + '" data-state="' + esc(e.estado_personal) + '">' + (e.estado_personal === "activo" ? "Suspender" : "Reactivar") + '</button></td></tr>'
+  ).join("") || '<tr><td colspan="5"><div class="empty-state">No hay empleados asignados.</div></td></tr>';
+}
+
+function renderPromotions() {
+  $("promotionsList").innerHTML = state.promotions.map(p =>
+    '<article class="promotion-card"><strong>' + esc(p.nombre) + '</strong><p>' + esc(p.codigo) + ' · ' + esc(p.tipo_promocion) + ' · ' + esc(p.valor ?? "") + '</p><p>' + dateTime(p.fecha_inicio) + ' — ' + dateTime(p.fecha_fin) + '</p><span class="pill ' + (p.estado === "activa" ? "good" : "warn") + '">' + esc(p.estado) + '</span><div class="row-actions" style="margin-top:10px"><button class="small-action" data-action="toggle-promotion" data-id="' + esc(p.id) + '" data-state="' + esc(p.estado) + '">' + (p.estado === "activa" ? "Pausar" : "Activar") + '</button></div></article>'
+  ).join("") || '<div class="empty-state">No hay promociones registradas.</div>';
+}
+
+function renderHome() {
+  const active = state.products.filter(p => p.estado === "activo");
+  const low = active.filter(p => Number(p.existencia_actual || 0) <= Number(p.existencia_minima || 0));
+  $("businessTitle").textContent = state.business?.nombre_comercial || "Mi negocio";
+  $("statProducts").textContent = active.length;
+  $("statStock").textContent = active.reduce((sum,p) => sum + Number(p.existencia_actual || 0),0).toLocaleString("es-MX");
+  $("statLow").textContent = low.length;
+  $("statCash").textContent = state.cash?.session ? "Abierta" : "Cerrada";
+  $("statCashDetail").textContent = state.cash?.session ? "Desde " + dateTime(state.cash.session.opened_at) : "Sin sesión abierta";
+  $("lowStockList").innerHTML = low.slice(0,6).map(p =>
+    '<div class="simple-row"><div><strong>' + esc(p.nombre) + '</strong><small>Existencia mínima: ' + esc(p.existencia_minima ?? 0) + '</small></div><span class="pill warn">' + esc(p.existencia_actual ?? 0) + '</span></div>'
+  ).join("") || '<div class="empty-state">No hay productos por debajo del mínimo.</div>';
+  $("recentMovements").innerHTML = state.movements.slice(0,6).map(m =>
+    '<div class="simple-row"><div><strong>' + esc(m.producto_nombre || "Producto") + '</strong><small>' + esc(m.tipo) + ' · ' + dateTime(m.creado_en) + '</small></div><span>' + esc(m.cantidad) + '</span></div>'
+  ).join("") || '<div class="empty-state">Sin movimientos recientes.</div>';
+}
+
+function renderAll() {
+  renderHome();
+  renderProducts();
+  renderCategories();
+  renderInventory();
+  renderTables();
+  renderCash();
+  renderOrders();
+  renderStaff();
+  renderPromotions();
+}
+
+function field(name, label, type = "text", value = "", options = {}) {
+  const required = options.required ? "required" : "";
+  const full = options.full ? "full" : "";
+  if (type === "select") {
+    const choices = (options.choices || []).map(o =>
+      '<option value="' + esc(o.value) + '" ' + (String(o.value) === String(value) ? "selected" : "") + '>' + esc(o.label) + '</option>'
+    ).join("");
+    return '<div class="' + full + '"><label>' + esc(label) + '</label><select name="' + esc(name) + '" ' + required + '>' + choices + '</select></div>';
+  }
+  if (type === "textarea") {
+    return '<div class="' + full + '"><label>' + esc(label) + '</label><textarea name="' + esc(name) + '" ' + required + '>' + esc(value) + '</textarea></div>';
+  }
+  if (type === "file") {
+    return '<div class="' + full + '"><label>' + esc(label) + '</label><input name="' + esc(name) + '" type="file" accept="image/jpeg,image/png,image/webp"></div>';
+  }
+  return '<div class="' + full + '"><label>' + esc(label) + '</label><input name="' + esc(name) + '" type="' + type + '" value="' + esc(value) + '" ' + required + ' ' + (options.step ? 'step="' + options.step + '"' : '') + ' ' + (options.min !== undefined ? 'min="' + options.min + '"' : '') + '></div>';
+}
+
+function openModal(title, fields, onSave, saveText = "Guardar") {
+  $("modalTitle").textContent = title;
+  $("modalFields").innerHTML = fields;
+  $("modalMessage").textContent = "";
+  $("modalSave").textContent = saveText;
+  $("modal").showModal();
+  $("modalForm").onsubmit = async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const values = Object.fromEntries(form.entries());
+    $("modalSave").disabled = true;
+    try {
+      await onSave(values, form);
+      $("modal").close();
+      await refreshAll();
+      notify("Operación guardada correctamente.");
+    } catch (error) {
+      $("modalMessage").textContent = error.message || String(error);
+    } finally {
+      $("modalSave").disabled = false;
+    }
+  };
+}
+
+function productForm(product = null) {
+  const choices = [{value:"",label:"Sin categoría"}, ...state.categories.map(c => ({value:c.id,label:c.nombre}))];
+  const fields = [
+    field("nombre","Nombre","text",product?.nombre || "",{required:true,full:true}),
+    field("categoria_id","Categoría","select",product?.categoria_id || "",{choices}),
+    field("precio","Precio de venta","number",product?.precio ?? 0,{step:"0.01",min:0,required:true}),
+    field("sku","Código / SKU","text",product?.sku || ""),
+    field("unidad_medida","Unidad","text",product?.unidad_medida || "pieza"),
+    field("precio_mayoreo","Precio mayoreo","number",product?.precio_mayoreo ?? "",{step:"0.01",min:0}),
+    field("minimo_mayoreo","Mínimo mayoreo","number",product?.minimo_mayoreo ?? "",{step:"0.01",min:0}),
+    field("descripcion","Descripción","textarea",product?.descripcion || "",{full:true}),
+    field("imagen","Fotografía del producto","file","",{full:true})
+  ].join("");
+  openModal(product ? "Editar producto" : "Agregar producto", fields, async (values, form) => {
+    const datos = {
+      nombre: values.nombre.trim(),
+      categoria_id: values.categoria_id || null,
+      precio: Number(values.precio || 0),
+      sku: values.sku || null,
+      unidad_medida: values.unidad_medida || "pieza",
+      precio_mayoreo: values.precio_mayoreo === "" ? null : Number(values.precio_mayoreo),
+      minimo_mayoreo: values.minimo_mayoreo === "" ? null : Number(values.minimo_mayoreo),
+      descripcion: values.descripcion || null
+    };
+    const productId = await rpc("bd_catalogo_guardar_producto", {
+      p_negocio_id: requireBusiness(),
+      p_producto_id: product?.id || null,
+      p_datos: datos
+    });
+    const file = form.get("imagen");
+    if (file && file.size > 0) {
+      const ext = file.name.split(".").pop().toLowerCase();
+      const path = requireBusiness() + "/" + productId + "/" + Date.now() + "." + ext;
+      const { error } = await sb.storage.from("bd-catalogos").upload(path,file,{
+        contentType:file.type,
+        upsert:false
+      });
+      if (error) throw error;
+      await rpc("bd_catalogo_imagen_registrar",{
+        p_negocio_id:requireBusiness(),
+        p_producto_id:productId,
+        p_ruta_storage:path,
+        p_texto_alternativo:datos.nombre,
+        p_es_principal:true
+      });
+    }
+  });
+}
+
+function categoryForm(category = null) {
+  openModal(category ? "Editar categoría" : "Nueva categoría", [
+    field("nombre","Nombre","text",category?.nombre || "",{required:true,full:true}),
+    field("descripcion","Descripción","textarea",category?.descripcion || "",{full:true}),
+    field("orden","Orden","number",category?.orden ?? 0,{min:0})
+  ].join(""), async values => {
+    await rpc("bd_catalogo_guardar_categoria",{
+      p_negocio_id:requireBusiness(),
+      p_categoria_id:category?.id || null,
+      p_datos:{nombre:values.nombre,descripcion:values.descripcion,orden:Number(values.orden || 0)}
+    });
+  });
+}
+
+function stockMovementForm(product = null) {
+  const choices = state.products.map(p => ({value:p.id,label:p.nombre}));
+  openModal("Registrar movimiento de inventario",[
+    field("producto_id","Producto","select",product?.id || "",{choices,required:true,full:true}),
+    field("tipo","Movimiento","select","entrada",{choices:[
+      {value:"entrada",label:"Entrada"},
+      {value:"salida",label:"Salida"},
+      {value:"ajuste",label:"Ajuste de existencia"}
+    ]}),
+    field("cantidad","Cantidad","number",1,{min:0,step:"0.01",required:true}),
+    field("referencia","Referencia","text",""),
+    field("motivo","Observaciones","textarea","",{full:true})
+  ].join(""), async values => {
+    await rpc("bd_registrar_movimiento_inventario",{
+      p_negocio_id:requireBusiness(),
+      p_producto_id:values.producto_id,
+      p_tipo:values.tipo,
+      p_cantidad:Number(values.cantidad),
+      p_motivo:values.motivo || null,
+      p_referencia:values.referencia || null
+    });
+  },"Registrar");
+}
+
+function insumoForm() {
+  openModal("Agregar insumo",[
+    field("nombre","Nombre","text","",{required:true,full:true}),
+    field("categoria","Categoría","text",""),
+    field("unidad_base","Unidad base","select","pieza",{choices:[
+      {value:"g",label:"Gramos"},
+      {value:"ml",label:"Mililitros"},
+      {value:"pieza",label:"Piezas"}
+    ]}),
+    field("stock_minimo","Stock mínimo","number",0,{min:0,step:"0.01"}),
+    field("costo_por_unidad","Costo por unidad","number","",{min:0,step:"0.0001"})
+  ].join(""), async values => {
+    await rpc("bd_insumo_guardar",{
+      p_negocio_id:requireBusiness(),
+      p_insumo_id:null,
+      p_datos:{
+        nombre:values.nombre,
+        categoria:values.categoria,
+        unidad_base:values.unidad_base,
+        stock_minimo:Number(values.stock_minimo || 0),
+        costo_por_unidad:values.costo_por_unidad === "" ? null : Number(values.costo_por_unidad)
+      }
+    });
+  });
+}
+
+function insumoMovementForm(insumoId) {
+  openModal("Movimiento de insumo",[
+    field("tipo","Tipo","select","entrada",{choices:[
+      {value:"entrada",label:"Entrada"},
+      {value:"salida",label:"Salida"},
+      {value:"ajuste",label:"Ajuste"}
+    ]}),
+    field("cantidad","Cantidad","number",1,{min:0.01,step:"0.01",required:true}),
+    field("referencia","Referencia","text",""),
+    field("motivo","Motivo","textarea","",{full:true})
+  ].join(""), async values => {
+    await rpc("bd_insumo_movimiento",{
+      p_negocio_id:requireBusiness(),
+      p_insumo_id:insumoId,
+      p_tipo:values.tipo,
+      p_cantidad:Number(values.cantidad),
+      p_motivo:values.motivo || null,
+      p_referencia:values.referencia || null
+    });
+  },"Registrar");
+}
+
+function tableItemForm(number) {
+  const choices = state.products.filter(p => p.estado === "activo").map(p => ({value:p.id,label:p.nombre + " · " + money(p.precio)}));
+  openModal("Agregar consumo a mesa " + number,[
+    field("producto_id","Producto","select","",{choices,required:true,full:true}),
+    field("cantidad","Cantidad","number",1,{min:0.01,step:"0.01",required:true}),
+    field("observaciones","Observaciones","text","",{full:true})
+  ].join(""), async values => {
+    await rpc("bd_mesa_abrir",{p_negocio_id:requireBusiness(),p_numero:Number(number)});
+    await rpc("bd_mesa_pedido_agregar",{
+      p_negocio_id:requireBusiness(),
+      p_numero:Number(number),
+      p_items:[{id:values.producto_id,qty:Number(values.cantidad),obs:values.observaciones || ""}],
+      p_operacion_id:uuid()
+    });
+  },"Agregar");
+}
+
+function payForm(accountId, label) {
+  openModal("Cobrar " + label,[
+    field("metodo","Método de pago","select","efectivo",{choices:[
+      {value:"efectivo",label:"Efectivo"},
+      {value:"tarjeta",label:"Tarjeta"},
+      {value:"transferencia",label:"Transferencia"},
+      {value:"otro",label:"Otro"}
+    ]}),
+    field("referencia","Referencia","text","")
+  ].join(""), async values => {
+    await rpc("bd_cuenta_cobrar",{
+      p_negocio_id:requireBusiness(),
+      p_cuenta_id:accountId,
+      p_metodo:values.metodo,
+      p_operacion_id:uuid(),
+      p_referencia:values.referencia || null
+    });
+  },"Cobrar");
+}
+
+function orderForm() {
+  const choices = state.products.filter(p => p.estado === "activo").map(p => ({value:p.id,label:p.nombre + " · " + money(p.precio)}));
+  openModal("Crear pedido",[
+    field("tipo","Tipo de pedido","select","mostrador",{choices:[
+      {value:"mostrador",label:"Mostrador"},
+      {value:"recoger",label:"Para recoger"},
+      {value:"domicilio",label:"Domicilio"}
+    ]}),
+    field("producto_id","Producto","select","",{choices,required:true,full:true}),
+    field("cantidad","Cantidad","number",1,{min:0.01,step:"0.01",required:true}),
+    field("nombre_cliente","Cliente","text",""),
+    field("telefono","Teléfono","text",""),
+    field("direccion","Dirección","text","",{full:true}),
+    field("notas","Notas","textarea","",{full:true})
+  ].join(""), async values => {
+    await rpc("bd_pedido_crear",{
+      p_negocio_id:requireBusiness(),
+      p_tipo:values.tipo,
+      p_nombre_cliente:values.nombre_cliente || null,
+      p_telefono:values.telefono || null,
+      p_direccion:values.direccion || null,
+      p_notas:values.notas || null,
+      p_items:[{id:values.producto_id,qty:Number(values.cantidad),obs:""}],
+      p_operacion_id:uuid()
+    });
+  },"Crear pedido");
+}
+
+function openCashForm() {
+  openModal("Abrir caja",[
+    field("fondo","Fondo inicial","number",0,{min:0,step:"0.01",required:true})
+  ].join(""), async values => {
+    await rpc("bd_caja_abrir",{
+      p_negocio_id:requireBusiness(),
+      p_fondo:Number(values.fondo || 0),
+      p_operacion_id:uuid()
+    });
+  },"Abrir caja");
+}
+
+function cashMovementForm() {
+  const session = state.cash?.session;
+  if (!session) return notify("Primero abre caja.",true);
+  openModal("Movimiento de caja",[
+    field("tipo","Tipo","select","ingreso",{choices:[
+      {value:"ingreso",label:"Ingreso"},
+      {value:"retiro",label:"Retiro"},
+      {value:"gasto",label:"Gasto"}
+    ]}),
+    field("monto","Importe","number",0,{min:0.01,step:"0.01",required:true}),
+    field("concepto","Concepto","text","",{required:true,full:true})
+  ].join(""), async values => {
+    await rpc("bd_caja_movimiento",{
+      p_negocio_id:requireBusiness(),
+      p_caja_id:session.id,
+      p_tipo:values.tipo,
+      p_monto:Number(values.monto),
+      p_concepto:values.concepto,
+      p_operacion_id:uuid()
+    });
+  },"Registrar");
+}
+
+function closeCashForm() {
+  const session = state.cash?.session;
+  if (!session) return notify("No hay una caja abierta.",true);
+  openModal("Cerrar caja",[
+    field("contado","Efectivo contado","number",0,{min:0,step:"0.01",required:true})
+  ].join(""), async values => {
+    const result = await rpc("bd_caja_cortar",{
+      p_negocio_id:requireBusiness(),
+      p_caja_id:session.id,
+      p_efectivo_contado:Number(values.contado),
+      p_operacion_id:uuid()
+    });
+    notify("Corte realizado. Diferencia: " + money(result?.difference || 0));
+  },"Realizar corte");
+}
+
+async function inviteForm() {
+  const roles = await rpc("bd_listar_roles_disponibles",{p_negocio_id:requireBusiness()});
+  const choices = (roles || []).map(r => ({value:r.id,label:r.nombre + " · " + r.permisos + " permisos"}));
+  openModal("Invitar empleado",[
+    field("nombre","Nombre completo","text","",{required:true,full:true}),
+    field("correo","Correo de acceso","email","",{required:true,full:true}),
+    field("telefono","Teléfono","tel",""),
+    field("puesto","Puesto","text",""),
+    field("codigo_personal","Código de empleado","text","",{required:true}),
+    field("rol_id","Rol","select","",{choices,required:true,full:true})
+  ].join(""), async values => {
+    const { data, error } = await sb.functions.invoke("bd-negocio-invitar-empleado",{
+      body:{
+        negocio_id:requireBusiness(),
+        nombre:values.nombre,
+        correo:values.correo,
+        telefono:values.telefono,
+        puesto:values.puesto,
+        codigo_personal:values.codigo_personal,
+        rol_id:values.rol_id
+      }
+    });
+    if (error) throw error;
+    if (!data?.ok) throw new Error(data?.error || "No se pudo enviar la invitación.");
+  },"Enviar invitación");
+}
+
+function promotionForm() {
+  const now = new Date();
+  const end = new Date();
+  end.setDate(end.getDate()+30);
+  const local = d => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  const choices = state.products.map(p => ({value:p.id,label:p.nombre}));
+  openModal("Crear promoción",[
+    field("codigo","Código","text","PROMO-" + Math.random().toString(36).slice(2,7).toUpperCase(),{required:true}),
+    field("nombre","Nombre","text","",{required:true}),
+    field("tipo_promocion","Tipo","select","porcentaje",{choices:[
+      {value:"porcentaje",label:"Porcentaje"},
+      {value:"monto_fijo",label:"Monto fijo"},
+      {value:"precio_especial",label:"Precio especial"}
+    ]}),
+    field("valor","Valor","number",10,{min:0.01,step:"0.01"}),
+    field("fecha_inicio","Inicio","datetime-local",local(now),{required:true}),
+    field("fecha_fin","Fin","datetime-local",local(end),{required:true}),
+    field("descripcion","Descripción","textarea","",{full:true})
+  ].join(""), async values => {
+    await rpc("bd_catalogo_promocion_guardar",{
+      p_negocio_id:requireBusiness(),
+      p_promocion_id:null,
+      p_datos:{
+        codigo:values.codigo,
+        nombre:values.nombre,
+        tipo_promocion:values.tipo_promocion,
+        valor:Number(values.valor),
+        fecha_inicio:new Date(values.fecha_inicio).toISOString(),
+        fecha_fin:new Date(values.fecha_fin).toISOString(),
+        descripcion:values.descripcion,
+        estado:"borrador",
+        productos:[],
+        dias_semana:[]
+      }
+    });
+  });
+}
+
+async function loadReports() {
+  const result = await rpc("bd_reportes_resumen",{p_negocio_id:requireBusiness()});
+  const payments = Array.isArray(result.pagos) ? result.pagos : [];
+  const top = Array.isArray(result.mas_vendidos) ? result.mas_vendidos : [];
+  $("reportsContent").innerHTML =
+    '<div class="stats-grid inner">' +
+    '<article class="stat-card"><span>Ventas</span><strong>' + esc(result.ventas || 0) + '</strong></article>' +
+    '<article class="stat-card"><span>Total vendido</span><strong>' + money(result.total) + '</strong></article>' +
+    '<article class="stat-card"><span>Ticket promedio</span><strong>' + money(result.ticket_promedio) + '</strong></article>' +
+    '<article class="stat-card"><span>Periodo</span><strong style="font-size:13px">' + esc(result.desde) + ' — ' + esc(result.hasta) + '</strong></article></div>' +
+    '<h3>Pagos por método</h3><div class="category-list">' + payments.map(p => '<article class="category-card"><strong>' + esc(p.metodo) + '</strong><p>' + money(p.total) + ' · ' + esc(p.operaciones) + ' operaciones</p></article>').join("") + '</div>' +
+    '<h3 style="margin-top:20px">Productos más vendidos</h3><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Total</th></tr></thead><tbody>' +
+    top.map(p => '<tr><td>' + esc(p.producto) + '</td><td>' + esc(p.cantidad) + '</td><td>' + money(p.total) + '</td></tr>').join("") +
+    '</tbody></table></div>';
+}
+
+async function handleAction(button) {
+  const action = button.dataset.action;
+  const id = button.dataset.id;
+  const product = state.products.find(p => p.id === id);
+  const category = state.categories.find(c => c.id === id);
+
+  if (action === "edit-product") return productForm(product);
+  if (action === "toggle-product") {
+    await rpc("bd_catalogo_producto_estado",{
+      p_negocio_id:requireBusiness(),p_producto_id:id,p_estado:product.estado === "activo" ? "inactivo" : "activo"
+    });
+    await refreshAll();
+    return;
+  }
+  if (action === "publish-product") {
+    await rpc("bd_catalogo_producto_publicacion",{
+      p_negocio_id:requireBusiness(),p_producto_id:id,p_publicado:product.publicado !== true
+    });
+    await refreshAll();
+    return;
+  }
+  if (action === "edit-category") return categoryForm(category);
+  if (action === "toggle-category") {
+    const active = category.estado === "activa" || category.estado === "activo";
+    await rpc("bd_catalogo_categoria_estado",{
+      p_negocio_id:requireBusiness(),p_categoria_id:id,p_estado:active ? "inactiva" : "activa"
+    });
+    await refreshAll();
+    return;
+  }
+  if (action === "move-insumo") return insumoMovementForm(id);
+  if (action === "open-table") {
+    await rpc("bd_mesa_abrir",{p_negocio_id:requireBusiness(),p_numero:Number(button.dataset.number)});
+    await refreshAll();
+    return;
+  }
+  if (action === "add-table-item") return tableItemForm(button.dataset.number);
+  if (action === "request-bill") {
+    const result = await rpc("bd_mesa_solicitar_cuenta",{p_negocio_id:requireBusiness(),p_numero:Number(button.dataset.number)});
+    if (confirm("La cuenta de la mesa es " + money(result.total) + ". ¿Deseas cobrarla ahora?")) {
+      return payForm(button.dataset.account,"mesa " + button.dataset.number);
+    }
+    await refreshAll();
+    return;
+  }
+  if (action === "pay-order") return payForm(id,"pedido");
+  if (action === "toggle-employee") {
+    await rpc("bd_cambiar_estado_empleado",{
+      p_negocio_id:requireBusiness(),
+      p_usuario_id:id,
+      p_estado:button.dataset.state === "activo" ? "inactivo" : "activo"
+    });
+    await refreshAll();
+    return;
+  }
+  if (action === "toggle-promotion") {
+    const next = button.dataset.state === "activa" ? "pausada" : "activa";
+    await rpc("bd_catalogo_promocion_estado",{
+      p_negocio_id:requireBusiness(),p_promocion_id:id,p_estado:next
+    });
+    await refreshAll();
+  }
+}
+
+async function startSession() {
+  const { data, error } = await sb.auth.getUser();
+  if (error) throw error;
+  state.user = data.user;
+  if (!state.user) return false;
+  $("userEmail").textContent = state.user.email || "Cuenta activa";
+  $("userInitials").textContent = String(state.user.email || "BD").slice(0,2).toUpperCase();
+  const ok = await loadBusinesses();
+  if (!ok) return true;
+  $("noBusinessScreen").hidden = true;
+  $("authScreen").hidden = true;
+  $("workspace").hidden = false;
+  await refreshAll();
+  setView("home");
+  return true;
+}
+
+$("loginForm").addEventListener("submit",async event => {
+  event.preventDefault();
+  showAuthMessage("Validando acceso…",false);
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const { error } = await sb.auth.signInWithPassword({
+      email:$("email").value.trim(),
+      password:$("password").value
+    });
+    if (error) throw error;
+    await startSession();
+  } catch (error) {
+    showAuthMessage(error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("inviteForm").addEventListener("submit",async event => {
+  event.preventDefault();
+  const password = $("invitePassword").value;
+  const confirmation = $("invitePassword2").value;
+  if (password.length < 8 || password !== confirmation) {
+    $("inviteMessage").textContent = "Las contraseñas deben coincidir y tener al menos 8 caracteres.";
+    return;
+  }
+  try {
+    const { error } = await sb.auth.updateUser({password});
+    if (error) throw error;
+    await sb.auth.signOut();
+    history.replaceState({},document.title,location.pathname);
+    $("inviteForm").hidden = true;
+    $("loginForm").hidden = false;
+    showAuthMessage("Contraseña creada. Ya puedes iniciar sesión.",false);
+  } catch (error) {
+    $("inviteMessage").textContent = error.message || String(error);
+  }
+});
+
+$("forgotPassword").addEventListener("click",async () => {
+  const email = $("email").value.trim();
+  if (!email) return showAuthMessage("Escribe tu correo para enviar el enlace.");
+  try {
+    const redirectTo = new URL("./negocio.html?auth=invite",location.href).toString();
+    const { error } = await sb.auth.resetPasswordForEmail(email,{redirectTo});
+    if (error) throw error;
+    showAuthMessage("Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.",false);
+  } catch (error) {
+    showAuthMessage(error.message || String(error));
+  }
+});
+
+$("emptyLogout").addEventListener("click",async () => {
+  await sb.auth.signOut();
+  location.reload();
+});
+$("logoutButton").addEventListener("click",async () => {
+  await sb.auth.signOut();
+  location.reload();
+});
+$("businessSelect").addEventListener("change",async event => {
+  state.business = state.businesses.find(b => b.negocio_id === event.target.value);
+  try {
+    await refreshAll();
+    setView("home");
+  } catch (error) {
+    notify(error.message || String(error),true);
+  }
+});
+$("mainNav").addEventListener("click",event => {
+  const button = event.target.closest("[data-view]");
+  if (button) setView(button.dataset.view);
+});
+$("workspace").addEventListener("click",async event => {
+  const action = event.target.closest("[data-action]");
+  const go = event.target.closest("[data-go]");
+  if (go) return setView(go.dataset.go);
+  if (!action) return;
+  try {
+    await handleAction(action);
+  } catch (error) {
+    notify(error.message || String(error),true);
+  }
+});
+$("mobileMenu").addEventListener("click",() => $("sidebar").classList.toggle("open"));
+$("newProduct").addEventListener("click",() => productForm());
+$("newCategory").addEventListener("click",() => categoryForm());
+$("newStockMovement").addEventListener("click",() => stockMovementForm());
+$("newInsumo").addEventListener("click",() => insumoForm());
+$("addTable").addEventListener("click",() => openModal("Agregar mesa",field("nombre","Nombre de mesa","text","",{full:true}),async values => {
+  await rpc("bd_mesa_agregar",{p_negocio_id:requireBusiness(),p_nombre:values.nombre || null});
+}));
+$("newOrder").addEventListener("click",() => orderForm());
+$("cashOpen").addEventListener("click",() => openCashForm());
+$("cashMovement").addEventListener("click",() => cashMovementForm());
+$("inviteEmployee").addEventListener("click",() => inviteForm().catch(error => notify(error.message,true)));
+$("newPromotion").addEventListener("click",() => promotionForm());
+$("refreshReports").addEventListener("click",() => loadReports().catch(error => notify(error.message,true)));
+$("productSearch").addEventListener("input",() => renderProducts());
+$("productFilter").addEventListener("change",() => renderProducts());
+$("modalClose").addEventListener("click",() => $("modal").close());
+$("modalCancel").addEventListener("click",() => $("modal").close());
+
+(async function init() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const isInvite = params.get("auth") === "invite" || params.get("bd-recovery") === "1";
+    const { data } = await sb.auth.getSession();
+    if (isInvite && data.session) {
+      $("loginForm").hidden = true;
+      $("inviteForm").hidden = false;
+      $("authScreen").hidden = false;
+      $("workspace").hidden = true;
+      return;
+    }
+    if (data.session) {
+      await startSession();
+    }
+  } catch (error) {
+    showAuthMessage(error.message || String(error));
+  }
+})();
