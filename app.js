@@ -4623,98 +4623,88 @@ async function bdMasterVerifyForBusinessRegistration() {
     );
   }
 
-  const { data: challenge, error: challengeError } =
-    await bdSupabase.auth.mfa.challenge({ factorId: factor.id });
+  while (true) {
+    const { data: challenge, error: challengeError } =
+      await bdSupabase.auth.mfa.challenge({ factorId: factor.id });
 
-  if (challengeError) throw challengeError;
+    if (challengeError) throw challengeError;
 
-  const code = await new Promise(resolve => {
-    const overlay = document.createElement("div");
-    overlay.id = "bdBusinessMfaOverlay";
-    overlay.style.cssText = "position:fixed;inset:0;z-index:100000;display:grid;place-items:center;padding:20px;background:rgba(15,23,42,.62)";
-    overlay.innerHTML = `
-      <form id="bdBusinessMfaForm" style="width:min(100%,420px);padding:26px;border-radius:16px;background:#fff;color:#202b3c;box-shadow:0 18px 60px rgba(0,0,0,.25)">
-        <h2 style="margin:0 0 8px">Confirmación de seguridad</h2>
-        <p style="margin:0 0 18px;color:#5b6678">Abre Google Authenticator e introduce el código vigente para autorizar esta alta.</p>
-        <label for="bdBusinessMfaCode" style="display:block;margin-bottom:7px;font-weight:600">Código de 6 dígitos</label>
-        <input id="bdBusinessMfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;letter-spacing:.18em">
-        <p id="bdBusinessMfaError" role="alert" style="min-height:20px;color:#b42318;font-size:13px"></p>
-        <div style="display:flex;justify-content:flex-end;gap:10px">
-          <button id="bdBusinessMfaCancel" type="button" style="padding:10px 15px;border:0;border-radius:8px;background:#edf0f6">Cancelar</button>
-          <button type="submit" style="padding:10px 15px;border:0;border-radius:8px;background:#4059c7;color:#fff;font-weight:650">Verificar y registrar</button>
-        </div>
-      </form>
-    `;
+    const result = await new Promise(resolve => {
+      const overlay = document.createElement("div");
+      overlay.id = "bdBusinessMfaOverlay";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:100000;display:grid;place-items:center;padding:20px;background:rgba(15,23,42,.62)";
+      overlay.innerHTML = `
+        <form id="bdBusinessMfaForm" style="width:min(100%,420px);padding:26px;border-radius:16px;background:#fff;color:#202b3c;box-shadow:0 18px 60px rgba(0,0,0,.25)">
+          <h2 style="margin:0 0 8px">Confirmación de seguridad</h2>
+          <p style="margin:0 0 18px;color:#5b6678">Abre Google Authenticator e introduce el código vigente para autorizar esta alta.</p>
+          <label for="bdBusinessMfaCode" style="display:block;margin-bottom:7px;font-weight:600">Código de 6 dígitos</label>
+          <input id="bdBusinessMfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;letter-spacing:.18em">
+          <p id="bdBusinessMfaError" role="alert" style="min-height:20px;color:#b42318;font-size:13px"></p>
+          <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button id="bdBusinessMfaCancel" type="button" style="padding:10px 15px;border:0;border-radius:8px;background:#edf0f6">Cancelar</button>
+            <button type="submit" style="padding:10px 15px;border:0;border-radius:8px;background:#4059c7;color:#fff;font-weight:650">Verificar y registrar</button>
+          </div>
+        </form>
+      `;
 
-    document.body.appendChild(overlay);
-    const form = overlay.querySelector("#bdBusinessMfaForm");
-    const input = overlay.querySelector("#bdBusinessMfaCode");
-    const errorBox = overlay.querySelector("#bdBusinessMfaError");
-    const submit = form.querySelector('button[type="submit"]');
+      document.body.appendChild(overlay);
+      const form = overlay.querySelector("#bdBusinessMfaForm");
+      const input = overlay.querySelector("#bdBusinessMfaCode");
 
-    overlay.querySelector("#bdBusinessMfaCancel").addEventListener("click", () => {
-      overlay.remove();
-      resolve(null);
+      overlay.querySelector("#bdBusinessMfaCancel").addEventListener("click", () => {
+        overlay.remove();
+        resolve(null);
+      });
+
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const value = input.value.trim();
+        if (!/^[0-9]{6}$/.test(value)) {
+          overlay.querySelector("#bdBusinessMfaError").textContent =
+            "Escribe los 6 dígitos del autenticador.";
+          return;
+        }
+        resolve({ value, overlay });
+      });
+
+      input.focus();
     });
 
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      const value = input.value.trim();
-      if (!/^[0-9]{6}$/.test(value)) {
-        errorBox.textContent = "Escribe los 6 dígitos del autenticador.";
-        return;
-      }
-      submit.disabled = true;
-      submit.textContent = "Verificando…";
-      resolve({ value, overlay, errorBox, submit });
-    });
-
-    input.focus();
-  });
-
-  if (!code) {
-    throw new Error("Alta cancelada. No se registró ningún negocio.");
-  }
-
-  try {
-    const { error: verifyError } = await bdSupabase.auth.mfa.verify({
-      factorId: factor.id,
-      challengeId: challenge.id,
-      code: code.value
-    });
-
-    if (verifyError) throw verifyError;
-
-    const { data: assurance, error: assuranceError } =
-      await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
-
-    if (assuranceError) throw assuranceError;
-
-    if (assurance.currentLevel !== "aal2") {
-      throw new Error("No se confirmó el nivel de seguridad AAL2.");
+    if (!result) {
+      throw new Error("Alta cancelada. No se registró ningún negocio.");
     }
 
-    bdMasterVerified = true;
-  } catch (error) {
-    code.errorBox.textContent = error.message || String(error);
-    code.submit.disabled = false;
-    code.submit.textContent = "Verificar y registrar";
-    await new Promise(resolve => {
-      const retry = () => {
-        code.overlay.remove();
-        resolve();
-      };
-      code.overlay.querySelector("#bdBusinessMfaCancel").addEventListener("click", retry, { once: true });
-      code.overlay.querySelector("#bdBusinessMfaForm").addEventListener("submit", event => {
-        event.preventDefault();
-        retry();
-      }, { once: true });
-    });
-    throw error;
-  }
+    try {
+      const { error: verifyError } = await bdSupabase.auth.mfa.verify({
+        factorId: factor.id,
+        challengeId: challenge.id,
+        code: result.value
+      });
 
-  code.overlay.remove();
+      if (verifyError) throw verifyError;
+
+      const { data: assurance, error: assuranceError } =
+        await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
+
+      if (assuranceError) throw assuranceError;
+
+      if (assurance.currentLevel !== "aal2") {
+        throw new Error("No se confirmó el nivel de seguridad AAL2.");
+      }
+
+      result.overlay.remove();
+      bdMasterVerified = true;
+      return true;
+    } catch (error) {
+      result.overlay.remove();
+      notify(
+        error.message || "El código no fue aceptado. Intenta con el código vigente.",
+        true
+      );
+    }
+  }
 }
+
 
 function renderPlatformAdmin() {
   const root = $("platformAdminView");
