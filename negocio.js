@@ -28,6 +28,7 @@ const state = {
   openOrders: [],
   employees: [],
   roles: [],
+  permissionCatalog: [],
   insumos: [],
   promotions: [],
   currentView: "home"
@@ -227,11 +228,16 @@ async function loadCash() {
 
 async function loadEmployees() {
   if (!(can("empleados.ver") || can("empleados.editar") || can("empleados.asignar_roles"))) return;
-  state.employees = await rpc("bd_listar_empleados", {
-    p_negocio_id: requireBusiness(),
-    p_incluir_inactivos: true
-  });
-  state.employees = state.employees || [];
+  const [employees, catalog] = await Promise.all([
+    rpc("bd_listar_empleados", {
+      p_negocio_id: requireBusiness(),
+      p_incluir_inactivos: true
+    }),
+    rpc("bd_empleados_catalogos", { p_negocio_id: requireBusiness() })
+  ]);
+  state.employees = employees || [];
+  state.roles = Array.isArray(catalog?.roles) ? catalog.roles : [];
+  state.permissionCatalog = Array.isArray(catalog?.permissions) ? catalog.permissions : [];
 }
 
 async function refreshAll() {
@@ -345,7 +351,11 @@ function renderOrders() {
 
 function renderStaff() {
   $("staffBody").innerHTML = state.employees.map(e =>
-    '<tr><td><strong>' + esc(e.nombre || e.usuario_id) + '</strong></td><td>' + esc(e.codigo_personal || "—") + '</td><td>' + esc(e.puesto || "—") + '</td><td><span class="pill ' + (e.estado_personal === "activo" ? "good" : "bad") + '">' + esc(e.estado_personal) + '</span></td><td><button class="small-action" data-action="toggle-employee" data-id="' + esc(e.usuario_id) + '" data-state="' + esc(e.estado_personal) + '">' + (e.estado_personal === "activo" ? "Suspender" : "Reactivar") + '</button></td></tr>'
+    '<tr><td><strong>' + esc(e.nombre || e.usuario_id) + '</strong><small>' + esc(e.usuario_id) + '</small></td><td>' + esc(e.codigo_personal || "—") + '</td><td>' + esc(e.puesto || "—") + '</td><td><span class="pill ' + (e.estado_personal === "activo" ? "good" : "bad") + '">' + esc(e.estado_personal) + '</span></td><td><div class="row-actions">' +
+    (can("empleados.editar") ? '<button class="small-action" data-action="edit-employee" data-id="' + esc(e.usuario_id) + '">Editar ficha</button>' : '') +
+    (can("empleados.asignar_roles") ? '<button class="small-action" data-action="employee-permissions" data-id="' + esc(e.usuario_id) + '">Permisos y roles</button>' : '') +
+    (can("empleados.editar") ? '<button class="small-action" data-action="toggle-employee" data-id="' + esc(e.usuario_id) + '" data-state="' + esc(e.estado_personal) + '">' + (e.estado_personal === "activo" ? "Suspender" : "Reactivar") + '</button>' : '') +
+    '</div></td></tr>'
   ).join("") || '<tr><td colspan="5"><div class="empty-state">No hay empleados asignados.</div></td></tr>';
 }
 
@@ -758,6 +768,63 @@ async function loadReports() {
     '</tbody></table></div>';
 }
 
+async function editEmployeeForm(employee) {
+  if (!can("empleados.editar")) throw new Error("No tienes permiso para editar empleados.");
+  openModal("Editar ficha del empleado", [
+    field("puesto", "Puesto", "text", employee.puesto || ""),
+    field("notas", "Notas internas", "textarea", employee.notas || "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_editar_ficha_empleado", {
+      p_negocio_id: requireBusiness(),
+      p_usuario_id: employee.usuario_id,
+      p_nombre: null,
+      p_telefono: null,
+      p_puesto: values.puesto || null,
+      p_notas: values.notas || null
+    });
+  });
+}
+
+async function employeePermissionsForm(employee) {
+  if (!can("empleados.asignar_roles")) throw new Error("No tienes permiso para modificar roles.");
+  const rows = await rpc("bd_consultar_permisos_empleado", {
+    p_negocio_id: requireBusiness(),
+    p_usuario_id: employee.usuario_id
+  });
+  const active = employee.estado_personal === "activo" && employee.estado_membresia === "activa";
+  const permissionFields = (rows || []).map(p =>
+    '<label class="permission-row"><input type="checkbox" name="permission_' + esc(p.permiso_id) + '" value="1" ' +
+    (p.permitido ? "checked" : "") + (active ? "" : " disabled") + '><span><strong>' +
+    esc(p.permiso_clave) + '</strong><small>' + esc(p.descripcion || (p.modulo + " · " + p.accion)) +
+    ' · ' + esc(p.origen) + '</small></span></label>'
+  ).join("");
+  const roleChoices = [{ value: "", label: "No cambiar rol" }, ...state.roles.map(r => ({ value: r.id, label: r.nombre }))];
+  const roleFields = '<div class="permission-role full"><label>Rol</label><select name="role_id">' +
+    roleChoices.map(r => '<option value="' + esc(r.value) + '">' + esc(r.label) + '</option>').join("") +
+    '</select><select name="role_action"><option value="assign">Asignar rol adicional</option><option value="remove">Retirar rol</option></select></div>';
+  openModal("Permisos de " + (employee.nombre || employee.usuario_id), roleFields +
+    '<div class="permission-list full">' + permissionFields + '</div>', async values => {
+      if (values.role_id) {
+        await rpc("bd_cambiar_rol_empleado", {
+          p_negocio_id: requireBusiness(),
+          p_usuario_id: employee.usuario_id,
+          p_rol_id: values.role_id,
+          p_asignar: values.role_action === "assign"
+        });
+      }
+      const checks = $("modalFields").querySelectorAll('input[type="checkbox"][name^="permission_"]');
+      for (const check of checks) {
+        if (check.disabled) continue;
+        await rpc("bd_cambiar_permiso_empleado", {
+          p_negocio_id: requireBusiness(),
+          p_usuario_id: employee.usuario_id,
+          p_permiso_id: check.name.replace("permission_", ""),
+          p_conceder: check.checked
+        });
+      }
+    }, "Guardar permisos");
+}
+
 async function handleAction(button) {
   const action = button.dataset.action;
   const id = button.dataset.id;
@@ -804,6 +871,14 @@ async function handleAction(button) {
     return;
   }
   if (action === "pay-order") return payForm(id,"pedido");
+  if (action === "edit-employee") {
+    const employee = state.employees.find(e => e.usuario_id === id);
+    if (employee) return editEmployeeForm(employee);
+  }
+  if (action === "employee-permissions") {
+    const employee = state.employees.find(e => e.usuario_id === id);
+    if (employee) return employeePermissionsForm(employee);
+  }
   if (action === "toggle-employee") {
     await rpc("bd_cambiar_estado_empleado",{
       p_negocio_id:requireBusiness(),
