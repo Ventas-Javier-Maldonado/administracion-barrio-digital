@@ -794,7 +794,7 @@ async function employeePermissionsForm(employee) {
   const active = employee.estado_personal === "activo" && employee.estado_membresia === "activa";
   const permissionFields = (rows || []).map(p =>
     '<label class="permission-row"><input type="checkbox" name="permission_' + esc(p.permiso_id) + '" value="1" ' +
-    (p.permitido ? "checked" : "") + (active ? "" : " disabled") + '><span><strong>' +
+    (p.permitido ? "checked" : "") + ' data-initial="' + (p.permitido ? "true" : "false") + '"' + (active ? "" : " disabled") + '><span><strong>' +
     esc(p.permiso_clave) + '</strong><small>' + esc(p.descripcion || (p.modulo + " · " + p.accion)) +
     ' · ' + esc(p.origen) + '</small></span></label>'
   ).join("");
@@ -814,7 +814,7 @@ async function employeePermissionsForm(employee) {
       }
       const checks = $("modalFields").querySelectorAll('input[type="checkbox"][name^="permission_"]');
       for (const check of checks) {
-        if (check.disabled) continue;
+        if (check.disabled || check.checked === (check.dataset.initial === "true")) continue;
         await rpc("bd_cambiar_permiso_empleado", {
           p_negocio_id: requireBusiness(),
           p_usuario_id: employee.usuario_id,
