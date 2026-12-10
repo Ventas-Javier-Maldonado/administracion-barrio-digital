@@ -37,6 +37,8 @@ const state = {
   drivers: [],
   financeAccounts: [],
   financeMovements: [],
+  clients: [],
+  recipes: [],
   currentView: "home"
 };
 
@@ -101,6 +103,7 @@ function setView(view) {
     tables: "Mesas y consumo",
     deliveries: "Entregas",
     orders: "Pedidos",
+    clients: "Clientes",
     cash: "Caja y ventas",
     finance: "Finanzas",
     staff: "Empleados",
@@ -119,6 +122,7 @@ function applyPermissions() {
     tables: ["mesas.ver", "mesas.gestionar", "pedidos.gestionar"],
     deliveries: ["entregas.ver", "entregas.actualizar", "entregas.asignar"],
     orders: ["pedidos.ver", "pedidos.gestionar", "ventas.crear"],
+    clients: ["pedidos.ver", "pedidos.gestionar"],
     cash: ["caja.ver", "caja.abrir", "caja.movimientos", "caja.cerrar"],
     finance: ["finanzas.ver", "finanzas.gestionar"],
     staff: ["empleados.ver", "empleados.crear", "empleados.editar", "empleados.asignar_roles"],
@@ -133,6 +137,8 @@ function applyPermissions() {
   $("newCategory").hidden = !can("catalogos.editar");
   $("newStockMovement").hidden = !can("inventario.movimientos");
   $("newInsumo").hidden = !can("inventario.editar");
+  $("newRecipe").hidden = !can("inventario.editar");
+  $("newClient").hidden = !can("pedidos.gestionar");
   $("newSupplier").hidden = !can("compras.crear");
   $("newPurchase").hidden = !can("compras.crear");
   $("enableDriver").hidden = !(can("entregas.asignar") && can("empleados.ver"));
@@ -222,6 +228,11 @@ async function loadInventory() {
       state.insumos = Array.isArray(data?.insumos) ? data.insumos : Array.isArray(data) ? data : [];
     }).catch(() => { state.insumos = []; }));
   }
+  if (can("inventario.ver") || can("inventario.editar")) {
+    tasks.push(rpc("bd_recetas_listar", { p_negocio_id: requireBusiness() }).then(data => {
+      state.recipes = Array.isArray(data) ? data : [];
+    }).catch(() => { state.recipes = []; }));
+  }
   await Promise.allSettled(tasks);
 }
 
@@ -262,6 +273,12 @@ async function loadDeliveries() {
   state.drivers = Array.isArray(results[1]) ? results[1] : [];
 }
 
+async function loadClients() {
+  if (!(can("pedidos.ver") || can("pedidos.gestionar"))) return;
+  const data = await rpc("bd_clientes_listar", { p_negocio_id: requireBusiness() });
+  state.clients = Array.isArray(data) ? data : [];
+}
+
 async function loadFinance() {
   if (!(can("finanzas.ver") || can("finanzas.gestionar"))) return;
   const [accounts, movements] = await Promise.all([
@@ -290,7 +307,7 @@ async function refreshAll() {
   await loadIdentity();
   await Promise.allSettled([
     loadCatalog(), loadInventory(), loadTables(), loadCash(),
-    loadEmployees(), loadPurchases(), loadDeliveries(), loadFinance()
+    loadEmployees(), loadPurchases(), loadDeliveries(), loadFinance(), loadClients()
   ]);
   renderAll();
 }
@@ -430,6 +447,27 @@ function renderFinance() {
   ).join("") || '<tr><td colspan="7"><div class="empty-state">No hay movimientos financieros.</div></td></tr>';
 }
 
+function renderClients() {
+  const term = $("clientSearch")?.value.trim().toLowerCase() || "";
+  const rows = state.clients.filter(c =>
+    [c.nombre,c.apellido,c.telefono,c.correo,c.razon_social].some(v => String(v || "").toLowerCase().includes(term))
+  );
+  $("clientsBody").innerHTML = rows.map(c =>
+    '<tr><td><strong>' + esc(c.nombre + (c.apellido ? " " + c.apellido : "")) + '</strong><small>' + esc(c.razon_social || c.rfc || "") + '</small></td><td>' + esc(c.tipo_cliente) + '</td><td>' + esc(c.telefono || "—") + '</td><td>' + esc(c.correo || "—") + '</td><td>' + esc(c.domicilio || "—") + '</td><td><span class="pill ' + (c.estado === "activo" ? "good" : "bad") + '">' + esc(c.estado) + '</span></td><td>' +
+    (can("pedidos.gestionar") ? '<button class="small-action" data-action="edit-client" data-id="' + esc(c.id) + '">Editar</button>' : '') + '</td></tr>'
+  ).join("") || '<tr><td colspan="7"><div class="empty-state">No hay clientes registrados.</div></td></tr>';
+}
+
+function renderRecipes() {
+  $("recipesList").innerHTML = state.recipes.map(r =>
+    '<article class="category-card"><strong>' + esc(r.producto) + '</strong><p>' +
+    (r.insumos || []).map(i => esc(i.insumo) + ': ' + esc(i.cantidad) + ' ' + esc(i.unidad)).join(" · ") +
+    '</p><p>' + esc(r.notas || "Sin notas") + '</p>' +
+    (can("inventario.editar") ? '<button class="small-action" data-action="edit-recipe" data-id="' + esc(r.id) + '">Editar receta</button>' : '') +
+    '</article>'
+  ).join("") || '<div class="empty-state">No hay recetas configuradas.</div>';
+}
+
 function renderStaff() {
   $("staffBody").innerHTML = state.employees.map(e =>
     '<tr><td><strong>' + esc(e.nombre || e.usuario_id) + '</strong><small>' + esc(e.usuario_id) + '</small></td><td>' + esc(e.codigo_personal || "—") + '</td><td>' + esc(e.puesto || "—") + '</td><td><span class="pill ' + (e.estado_personal === "activo" ? "good" : "bad") + '">' + esc(e.estado_personal) + '</span></td><td><div class="row-actions">' +
@@ -474,6 +512,8 @@ function renderAll() {
   renderPurchases();
   renderDeliveries();
   renderFinance();
+  renderClients();
+  renderRecipes();
   renderStaff();
   renderPromotions();
 }
@@ -909,6 +949,67 @@ async function employeePermissionsForm(employee) {
     }, "Guardar permisos");
 }
 
+function clientForm(client = null) {
+  openModal(client ? "Editar cliente" : "Agregar cliente", [
+    field("nombre", "Nombre", "text", client?.nombre || "", { required: true }),
+    field("apellido", "Apellidos", "text", client?.apellido || ""),
+    field("tipo_cliente", "Tipo de cliente", "select", client?.tipo_cliente || "persona", { choices: [
+      { value: "persona", label: "Persona" }, { value: "empresa", label: "Empresa" }
+    ] }),
+    field("razon_social", "Razón social", "text", client?.razon_social || ""),
+    field("rfc", "RFC", "text", client?.rfc || ""),
+    field("telefono", "Teléfono", "tel", client?.telefono || ""),
+    field("telefono_alternativo", "Teléfono alternativo", "tel", client?.telefono_alternativo || ""),
+    field("correo", "Correo", "email", client?.correo || ""),
+    field("domicilio", "Domicilio", "text", client?.domicilio || "", { full: true }),
+    field("codigo_postal", "Código postal", "text", client?.codigo_postal || ""),
+    field("ciudad", "Ciudad", "text", client?.ciudad || ""),
+    field("estado_provincia", "Estado", "text", client?.estado_provincia || ""),
+    field("pais", "País", "text", client?.pais || "México"),
+    field("notas", "Notas", "textarea", client?.notas || "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_cliente_guardar", {
+      p_negocio_id: requireBusiness(),
+      p_cliente_id: client?.id || null,
+      p_datos: values
+    });
+  });
+}
+
+function recipeForm(recipe = null) {
+  const productChoices = state.products.map(p => ({ value: p.id, label: p.nombre }));
+  const existing = new Map((recipe?.insumos || []).map(i => [i.insumo_id, Number(i.cantidad)]));
+  const ingredients = state.insumos.map(i =>
+    '<label class="recipe-row"><input type="checkbox" name="recipe_' + esc(i.id) + '" ' +
+    (existing.has(i.id) ? "checked" : "") + '><span><strong>' + esc(i.nombre) + '</strong><small>' +
+    esc(i.unidad_base) + ' · disponible ' + esc(i.stock_actual) + '</small></span><input type="number" name="qty_' +
+    esc(i.id) + '" min="0.001" step="0.001" value="' + esc(existing.get(i.id) || "") + '" placeholder="Cantidad"></label>'
+  ).join("");
+  const fields = field("producto_id", "Producto del catálogo", "select", recipe?.producto_id || "", {
+    choices: productChoices, required: true, full: true
+  }) + field("notas", "Notas de preparación", "textarea", recipe?.notas || "", { full: true }) +
+  '<div class="full"><label>Insumos por porción</label><div class="recipe-list">' +
+  (ingredients || '<p class="muted">Primero registra insumos.</p>') + '</div></div>';
+  openModal(recipe ? "Editar receta" : "Crear receta", fields, async values => {
+    const checks = $("modalFields").querySelectorAll('input[type="checkbox"][name^="recipe_"]');
+    const items = [];
+    for (const check of checks) {
+      if (!check.checked) continue;
+      const insumoId = check.name.replace("recipe_", "");
+      const qty = Number($("modalFields").querySelector('[name="qty_' + insumoId + '"]').value || 0);
+      if (qty <= 0) throw new Error("Indica una cantidad válida para cada insumo seleccionado.");
+      items.push({ insumo_id: insumoId, cantidad: qty });
+    }
+    await rpc("bd_receta_guardar", {
+      p_negocio_id: requireBusiness(),
+      p_receta_id: recipe?.id || null,
+      p_producto_id: values.producto_id,
+      p_notas: values.notas || null,
+      p_items: items
+    });
+  }, "Guardar receta");
+}
+
 function supplierForm(supplier = null) {
   openModal(supplier ? "Editar proveedor" : "Agregar proveedor", [
     field("nombre", "Nombre", "text", supplier?.nombre || "", { required: true, full: true }),
@@ -1148,6 +1249,14 @@ async function handleAction(button) {
     return;
   }
   if (action === "pay-order") return payForm(id,"pedido");
+  if (action === "edit-client") {
+    const client = state.clients.find(c => c.id === id);
+    if (client) return clientForm(client);
+  }
+  if (action === "edit-recipe") {
+    const recipe = state.recipes.find(r => r.id === id);
+    if (recipe) return recipeForm(recipe);
+  }
   if (action === "edit-supplier") {
     const supplier = state.suppliers.find(s => s.id === id);
     if (supplier) return supplierForm(supplier);
@@ -1301,6 +1410,9 @@ $("newProduct").addEventListener("click",() => productForm());
 $("newCategory").addEventListener("click",() => categoryForm());
 $("newStockMovement").addEventListener("click",() => stockMovementForm());
 $("newInsumo").addEventListener("click",() => insumoForm());
+$("newRecipe").addEventListener("click",() => recipeForm());
+$("newClient").addEventListener("click",() => clientForm());
+$("clientSearch").addEventListener("input",() => renderClients());
 $("newSupplier").addEventListener("click",() => supplierForm());
 $("newPurchase").addEventListener("click",() => purchaseForm());
 $("enableDriver").addEventListener("click",() => driverForm());
