@@ -257,12 +257,17 @@ async function loadCash() {
 
 async function loadPurchases() {
   if (!(can("compras.ver") || can("compras.crear"))) return;
-  const [suppliers, purchases] = await Promise.all([
+  const tasks = [
     rpc("bd_proveedores_listar", { p_negocio_id: requireBusiness() }),
     rpc("bd_compras_listar", { p_negocio_id: requireBusiness() })
-  ]);
+  ];
+  if (!state.products.length) {
+    tasks.push(rpc("bd_listar_productos", { p_negocio_id: requireBusiness() }));
+  }
+  const [suppliers, purchases, products] = await Promise.all(tasks);
   state.suppliers = Array.isArray(suppliers) ? suppliers : [];
   state.purchases = Array.isArray(purchases) ? purchases : [];
+  if (Array.isArray(products)) state.products = products;
 }
 
 async function loadDeliveries() {
