@@ -861,7 +861,7 @@ function openCashForm(boxId) {
 
 function createCashBoxForm() {
   openModal("Agregar caja secundaria",[
-    field("nombre","Nombre de la caja","text","","{required:true,full:true}),
+    field("nombre","Nombre de la caja","text","",{required:true,full:true}),
     field("ubicacion","Puesto o ubicación","text","",{full:true})
   ].join(""),async values=>{
     await rpc("bd_caja_crear",{
