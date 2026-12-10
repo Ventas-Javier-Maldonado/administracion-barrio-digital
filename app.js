@@ -4757,6 +4757,9 @@ function renderPlatformAdmin() {
           <button class="pa-back" type="button" data-pa-action="exit">
             ← Regresar al portal
           </button>
+          <button class="pa-secondary" type="button" data-pa-action="logout">
+            Cerrar sesión
+          </button>
         </div>
       </header>
 
@@ -4815,6 +4818,20 @@ function showPlatformAdmin(options = {}) {
       if (!button) return;
 
       const action = button.dataset.paAction;
+
+      if (action === "logout") {
+        button.disabled = true;
+        button.textContent = "Cerrando sesión…";
+        try {
+          await bdCerrarSesion();
+          window.location.reload();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Cerrar sesión";
+          notify(error.message || "No fue posible cerrar la sesión.", true);
+        }
+        return;
+      }
 
       if (action === "exit") {
         showMainPortal({ replaceHistory: true });
