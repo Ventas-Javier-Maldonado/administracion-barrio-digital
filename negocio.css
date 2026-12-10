@@ -715,3 +715,48 @@ td small {
     grid-column: auto;
   }
 }
+
+.permission-list {
+  display: grid;
+  gap: 7px;
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 3px;
+}
+.permission-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  background: #fff;
+}
+.permission-row input {
+  width: 16px;
+  min-height: 16px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+.permission-row strong, .permission-row small {
+  display: block;
+}
+.permission-row strong {
+  font-size: 11px;
+}
+.permission-row small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.permission-role {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.permission-role label {
+  grid-column: 1 / -1;
+  margin: 0;
+}
