@@ -291,16 +291,19 @@ async function loadFinance() {
 
 async function loadEmployees() {
   if (!(can("empleados.ver") || can("empleados.editar") || can("empleados.asignar_roles"))) return;
-  const [employees, catalog] = await Promise.all([
-    rpc("bd_listar_empleados", {
-      p_negocio_id: requireBusiness(),
-      p_incluir_inactivos: true
-    }),
-    rpc("bd_empleados_catalogos", { p_negocio_id: requireBusiness() })
-  ]);
+  const employees = await rpc("bd_listar_empleados", {
+    p_negocio_id: requireBusiness(),
+    p_incluir_inactivos: true
+  });
   state.employees = employees || [];
-  state.roles = Array.isArray(catalog?.roles) ? catalog.roles : [];
-  state.permissionCatalog = Array.isArray(catalog?.permissions) ? catalog.permissions : [];
+  if (can("empleados.ver") || can("empleados.crear") || can("empleados.asignar_roles")) {
+    const catalog = await rpc("bd_empleados_catalogos", { p_negocio_id: requireBusiness() });
+    state.roles = Array.isArray(catalog?.roles) ? catalog.roles : [];
+    state.permissionCatalog = Array.isArray(catalog?.permissions) ? catalog.permissions : [];
+  } else {
+    state.roles = [];
+    state.permissionCatalog = [];
+  }
 }
 
 async function refreshAll() {
