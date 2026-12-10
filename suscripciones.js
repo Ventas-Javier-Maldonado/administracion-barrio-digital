@@ -80,7 +80,7 @@ function render(){
       '<td>'+esc(business)+'</td>'+
       '<td><div class="row-actions">'+
       (!s.negocio_id?'<button class="action" data-action="assign" data-id="'+esc(s.id)+'">Asignar</button>':'')+
-      '<button class="action" data-action="toggle" data-id="'+esc(s.id)+'" data-state="'+esc(s.estado)+'">'+(s.estado==="activa"?"Suspender":"Activar")+'</button>'+
+      (["activa","suspendida","pendiente"].includes(s.estado) ? '<button class="action" data-action="toggle" data-id="'+esc(s.id)+'" data-state="'+esc(s.estado)+'">'+(s.estado==="activa"?"Suspender":"Activar")+'</button>' : '')+
       '<button class="action" data-action="renew" data-id="'+esc(s.id)+'">Renovar</button>'+
       '<button class="action" data-action="history" data-id="'+esc(s.id)+'">Historial</button>'+
       '</div></td></tr>';
