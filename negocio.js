@@ -1571,7 +1571,7 @@ $("modalCancel").addEventListener("click",() => $("modal").close());
       return;
     }
     if (data.session) {
-      await startSession();
+      if (await requireAal2()) await startSession();
     }
   } catch (error) {
     showAuthMessage(error.message || String(error));
