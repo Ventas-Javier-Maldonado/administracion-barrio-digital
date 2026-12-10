@@ -61,9 +61,12 @@
         <button class="nav-button active" data-view="home">Resumen</button>
         <button class="nav-button" data-view="catalog">Catálogo</button>
         <button class="nav-button" data-view="inventory">Inventario</button>
+        <button class="nav-button" data-view="purchases">Compras</button>
         <button class="nav-button" data-view="tables">Mesas y consumo</button>
+        <button class="nav-button" data-view="deliveries">Entregas</button>
         <button class="nav-button" data-view="orders">Pedidos</button>
         <button class="nav-button" data-view="cash">Caja y ventas</button>
+        <button class="nav-button" data-view="finance">Finanzas</button>
         <button class="nav-button" data-view="staff">Empleados</button>
         <button class="nav-button" data-view="promotions">Promociones</button>
         <button class="nav-button" data-view="reports">Reportes</button>
@@ -140,9 +143,26 @@
         <div id="insumosList" class="category-list"></div>
       </section>
 
+      <section id="view-purchases" class="view" hidden>
+        <div class="section-heading"><div><h2>Compras y proveedores</h2><p class="muted">Ordena compras, recibe mercancía y registra pagos.</p></div><div class="toolbar-actions"><button class="btn secondary" id="newSupplier">Agregar proveedor</button><button class="btn primary" id="newPurchase">Registrar compra</button></div></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Proveedores</h3><p class="muted">Contactos de abastecimiento de este negocio.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Proveedor</th><th>Contacto</th><th>Teléfono</th><th>Correo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="suppliersBody"></tbody></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Órdenes de compra</h3><p class="muted">Recepciones parciales o completas y pagos.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Folio</th><th>Proveedor</th><th>Fecha</th><th>Estado</th><th>Total</th><th>Pagado</th><th>Artículos</th><th>Acciones</th></tr></thead><tbody id="purchasesBody"></tbody></table></div>
+        </div>
+      </section>
+
       <section id="view-tables" class="view" hidden>
         <div class="section-heading"><div><h2>Mesas y consumo</h2><p class="muted">Abre mesas, agrega consumos y cobra cuentas.</p></div><button class="btn primary" id="addTable">Agregar mesa</button></div>
         <div id="tablesGrid" class="tables-grid"></div>
+      </section>
+
+      <section id="view-deliveries" class="view" hidden>
+        <div class="section-heading"><div><h2>Entregas</h2><p class="muted">Asigna repartidores y actualiza el seguimiento de cada pedido.</p></div><button class="btn secondary" id="enableDriver">Habilitar repartidor</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Entrega</th><th>Cliente</th><th>Dirección</th><th>Repartidor</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="deliveriesBody"></tbody></table></div>
       </section>
 
       <section id="view-orders" class="view" hidden>
@@ -159,6 +179,15 @@
         <div class="panel">
           <div class="panel-heading"><div><h3>Resumen de caja</h3><p class="muted">Ventas por método y efectivo esperado.</p></div></div>
           <div id="cashSummary" class="stats-grid inner"></div>
+        </div>
+      </section>
+
+      <section id="view-finance" class="view" hidden>
+        <div class="section-heading"><div><h2>Finanzas</h2><p class="muted">Cuentas, ingresos, egresos y transferencias internas.</p></div><div class="toolbar-actions"><button class="btn secondary" id="newFinanceAccount">Nueva cuenta</button><button class="btn primary" id="newFinanceMovement">Registrar movimiento</button></div></div>
+        <div id="financeAccounts" class="category-list"></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Movimientos financieros</h3><p class="muted">Registro de operaciones por cuenta.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Cuenta</th><th>Destino</th><th>Importe</th><th>Estado</th></tr></thead><tbody id="financeMovementsBody"></tbody></table></div>
         </div>
       </section>
 
