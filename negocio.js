@@ -535,8 +535,11 @@ function renderHome() {
   $("statProducts").textContent = active.length;
   $("statStock").textContent = active.reduce((sum,p) => sum + Number(p.existencia_actual || 0),0).toLocaleString("es-MX");
   $("statLow").textContent = low.length;
-  $("statCash").textContent = state.cash?.session ? "Abierta" : "Cerrada";
-  $("statCashDetail").textContent = state.cash?.session ? "Desde " + dateTime(state.cash.session.opened_at) : "Sin sesión abierta";
+  const openCashBoxes = (state.cash?.cajas || []).filter(box => !!box.session);
+  $("statCash").textContent = openCashBoxes.length ? openCashBoxes.length + (openCashBoxes.length === 1 ? " abierta" : " abiertas") : "Cerrada";
+  $("statCashDetail").textContent = openCashBoxes.length
+    ? openCashBoxes.map(box => box.name).join(", ")
+    : "Sin sesiones abiertas";
   $("lowStockList").innerHTML = low.slice(0,6).map(p =>
     '<div class="simple-row"><div><strong>' + esc(p.nombre) + '</strong><small>Existencia mínima: ' + esc(p.existencia_minima ?? 0) + '</small></div><span class="pill warn">' + esc(p.existencia_actual ?? 0) + '</span></div>'
   ).join("") || '<div class="empty-state">No hay productos por debajo del mínimo.</div>';
