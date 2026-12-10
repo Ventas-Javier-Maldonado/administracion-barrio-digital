@@ -1418,7 +1418,7 @@ $("loginForm").addEventListener("submit",async event => {
       password:$("password").value
     });
     if (error) throw error;
-    if (await requireAal2()) await startSession();
+    await startSession();
   } catch (error) {
     showAuthMessage(error.message || String(error));
   } finally {
@@ -1571,7 +1571,7 @@ $("modalCancel").addEventListener("click",() => $("modal").close());
       return;
     }
     if (data.session) {
-      if (await requireAal2()) await startSession();
+      await startSession();
     }
   } catch (error) {
     showAuthMessage(error.message || String(error));
