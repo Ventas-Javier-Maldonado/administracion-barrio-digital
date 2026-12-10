@@ -339,7 +339,7 @@ function renderCash() {
 
 function renderOrders() {
   $("openOrdersBody").innerHTML = state.openOrders.map(o =>
-    '<tr><td><strong>' + esc(o.folio) + '</strong></td><td>' + esc(o.name || "Cliente") + '</td><td>' + esc(o.tipo || o.service || "") + '</td><td>' + money(o.total) + '</td><td>' + dateTime(o.opened_at) + '</td><td><button class="small-action" data-action="pay-order" data-id="' + esc(o.id) + '>Cobrar</button></td></tr>'
+    '<tr><td><strong>' + esc(o.folio) + '</strong></td><td>' + esc(o.name || "Cliente") + '</td><td>' + esc(o.tipo || o.service || "") + '</td><td>' + money(o.total) + '</td><td>' + dateTime(o.opened_at) + '</td><td><button class="small-action" data-action="pay-order" data-id="' + esc(o.id) + '">Cobrar</button></td></tr>'
   ).join("") || '<tr><td colspan="6"><div class="empty-state">No hay pedidos pendientes de cobro.</div></td></tr>';
 }
 
