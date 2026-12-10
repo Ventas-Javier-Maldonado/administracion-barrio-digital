@@ -4143,6 +4143,7 @@ if (platformRustikPreset) {
 let platformStage = 1;
 let platformResult = null;
 let platformSubmitting = false;
+let platformNotice = { message: "", error: false };
 
 function installPlatformAdminStyles() {
   if ($("platformAdminStyles")) return;
@@ -4370,6 +4371,28 @@ function installPlatformAdminStyles() {
 
     .pa-summary-item strong {
       font-size: 14px;
+    }
+
+    .pa-feedback {
+      margin: 14px 0;
+      padding: 12px 14px;
+      border: 1px solid #c9dfd1;
+      border-radius: 9px;
+      background: #eef8f1;
+      color: #245b3b;
+      font-size: 14px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .pa-feedback[hidden] {
+      display: none;
+    }
+
+    .pa-feedback.error {
+      border-color: #efcaca;
+      background: #fff1f1;
+      color: #9d2929;
     }
 
     .pa-status {
@@ -4746,6 +4769,8 @@ function renderPlatformAdmin() {
         `).join("")}
       </nav>
 
+      <p class="pa-feedback ${platformNotice.error ? "error" : ""}" role="status" aria-live="polite" ${platformNotice.message ? "" : "hidden"}>${safe(platformNotice.message)}</p>
+
       <section class="pa-card">
         ${platformStageContent()}
 
@@ -4816,6 +4841,7 @@ function showPlatformAdmin(options = {}) {
         });
         platformResult = null;
         platformSubmitting = false;
+        platformNotice = { message: "Formulario nuevo listo. Completa las cuatro etapas para registrar el negocio.", error: false };
         platformStage = 1;
         renderPlatformAdmin();
         return;
@@ -4867,9 +4893,14 @@ function showPlatformAdmin(options = {}) {
         }
 
         const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nSe enviará invitación a ${platformDraft.propietario_correo}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
-        if (!window.confirm(confirmText)) return;
+        if (!window.confirm(confirmText)) {
+          platformNotice = { message: "Alta cancelada. No se creó ningún negocio.", error: false };
+          renderPlatformAdmin();
+          return;
+        }
 
         platformSubmitting = true;
+        platformNotice = { message: "Solicitud iniciada. Esperando tu confirmación de seguridad TOTP…", error: false };
         renderPlatformAdmin();
 
         try {
@@ -4900,10 +4931,13 @@ function showPlatformAdmin(options = {}) {
 
           platformResult = data;
           platformSubmitting = false;
+          platformNotice = { message: `REGISTRO CONFIRMADO. Negocio: ${data.negocio?.nombre_comercial || platformDraft.nombre_comercial}. ID: ${data.negocio?.negocio_id || "no devuelto"}.`, error: false };
           notify("Negocio registrado y activado correctamente.");
           renderPlatformAdmin();
         } catch (error) {
-          notify(error.message || "No se pudo completar el alta.", true);
+          const message = error.message || "No se pudo completar el alta.";
+          platformNotice = { message: `NO SE REGISTRÓ EL NEGOCIO: ${message}`, error: true };
+          notify(message, true);
           platformSubmitting = false;
           renderPlatformAdmin();
         } finally {
