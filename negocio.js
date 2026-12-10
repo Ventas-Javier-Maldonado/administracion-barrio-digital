@@ -1064,31 +1064,40 @@ function supplierForm(supplier = null) {
 function purchaseForm() {
   if (!state.suppliers.length) return notify("Primero registra un proveedor.", true);
   if (!state.products.length) return notify("Primero registra productos en el catálogo.", true);
-  openModal("Registrar compra", [
-    field("proveedor_id", "Proveedor", "select", "", { required: true, full: true, choices: state.suppliers.filter(s => s.estado === "activo").map(s => ({ value: s.id, label: s.nombre })) }),
-    field("producto_id", "Producto", "select", "", { required: true, choices: state.products.map(p => ({ value: p.id, label: p.nombre })) }),
-    field("cantidad", "Cantidad", "number", 1, { min: 0.01, step: "0.01", required: true }),
-    field("costo_unitario", "Costo por unidad", "number", 0, { min: 0, step: "0.01", required: true }),
-    field("descuento", "Descuento total", "number", 0, { min: 0, step: "0.01" }),
-    field("impuesto", "Impuesto total", "number", 0, { min: 0, step: "0.01" }),
-    field("notas", "Notas", "textarea", "", { full: true })
-  ].join(""), async values => {
+  const productFields = state.products.map(p =>
+    '<div class="purchase-row"><label><input type="checkbox" name="purchase_' + esc(p.id) + '"><span><strong>' + esc(p.nombre) + '</strong><small>' + money(p.precio) + ' precio de venta</small></span></label>' +
+    '<input type="number" name="qty_' + esc(p.id) + '" min="0.01" step="0.01" value="1" aria-label="Cantidad">' +
+    '<input type="number" name="cost_' + esc(p.id) + '" min="0" step="0.01" value="0" aria-label="Costo unitario">' +
+    '<input type="number" name="tax_' + esc(p.id) + '" min="0" step="0.01" value="0" aria-label="Impuesto total"></div>'
+  ).join("");
+  const fields = field("proveedor_id", "Proveedor", "select", "", {
+    required: true, full: true, choices: state.suppliers.filter(s => s.estado === "activo").map(s => ({ value: s.id, label: s.nombre }))
+  }) +
+  '<div class="full"><label>Artículos de la compra</label><div class="purchase-list"><div class="purchase-head"><span>Producto</span><span>Cantidad</span><span>Costo unitario</span><span>Impuesto total</span></div>' +
+  productFields + '</div></div>' +
+  field("notas", "Notas", "textarea", "", { full: true });
+  openModal("Registrar compra", fields, async values => {
+    const checks = $("modalFields").querySelectorAll('input[type="checkbox"][name^="purchase_"]');
+    const items = [];
+    for (const check of checks) {
+      if (!check.checked) continue;
+      const productId = check.name.replace("purchase_", "");
+      const qty = Number($("modalFields").querySelector('[name="qty_' + productId + '"]').value || 0);
+      const cost = Number($("modalFields").querySelector('[name="cost_' + productId + '"]').value || 0);
+      const tax = Number($("modalFields").querySelector('[name="tax_' + productId + '"]').value || 0);
+      if (qty <= 0 || cost < 0 || tax < 0) throw new Error("Revisa cantidad, costo e impuesto de los artículos seleccionados.");
+      items.push({ producto_id: productId, cantidad: qty, costo_unitario: cost, descuento: 0, impuesto: tax });
+    }
+    if (!items.length) throw new Error("Selecciona al menos un producto para la compra.");
     await rpc("bd_compra_crear", {
       p_negocio_id: requireBusiness(),
       p_proveedor_id: values.proveedor_id,
-      p_items: [{
-        producto_id: values.producto_id,
-        cantidad: Number(values.cantidad),
-        costo_unitario: Number(values.costo_unitario),
-        descuento: Number(values.descuento || 0),
-        impuesto: Number(values.impuesto || 0)
-      }],
+      p_items: items,
       p_notas: values.notas || null,
       p_operacion_id: uuid()
     });
   }, "Crear compra");
 }
-
 function receivePurchase(purchase) {
   const pending = (purchase.detalles || []).filter(d => Number(d.cantidad_solicitada) > Number(d.cantidad_recibida));
   if (!pending.length) return notify("Esta compra ya está recibida.", true);
