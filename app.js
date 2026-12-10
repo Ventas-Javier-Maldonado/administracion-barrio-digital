@@ -4729,6 +4729,115 @@ async function bdMasterVerifyForBusinessRegistration() {
 }
 
 
+async function bdMasterCancelTestBusinesses() {
+  const targets = [
+    {
+      id: "92a1f2a5-ee90-4e93-9d24-d6f7cf9cdc32",
+      name: "PRUEBA BOVEDA A"
+    },
+    {
+      id: "40cecf0e-8d3f-47ea-a69a-1635e8280d26",
+      name: "prueba boveda b"
+    }
+  ];
+
+  const confirmed = window.confirm(
+    "Se cancelarán estos dos negocios de prueba:\n\n" +
+    "• PRUEBA BOVEDA A\n" +
+    "• prueba boveda b\n\n" +
+    "Se conservarán las cuentas de correo, usuarios de Auth y el historial. " +
+    "Se desactivarán los negocios, sus membresías y módulos, y se liberarán sus espacios.\n\n" +
+    "¿Confirmas la cancelación?"
+  );
+
+  if (!confirmed) return;
+
+  const { data: isMaster, error: masterError } =
+    await bdSupabase.rpc("bd_admin_es_cuenta_maestra");
+
+  if (masterError) throw masterError;
+  if (isMaster !== true) {
+    throw new Error("La sesión actual no corresponde a la cuenta maestra.");
+  }
+
+  const { data: factors, error: factorsError } =
+    await bdSupabase.auth.mfa.listFactors();
+
+  if (factorsError) throw factorsError;
+
+  const factor = (factors?.totp || []).find(item => item.status === "verified");
+
+  if (!factor) {
+    throw new Error("No hay un autenticador TOTP verificado en la cuenta maestra.");
+  }
+
+  const { data: challenge, error: challengeError } =
+    await bdSupabase.auth.mfa.challenge({ factorId: factor.id });
+
+  if (challengeError) throw challengeError;
+
+  const code = window.prompt(
+    "Confirma la cancelación con el código vigente de 6 dígitos de tu autenticador."
+  );
+
+  if (!code || !/^[0-9]{6}$/.test(code.trim())) {
+    throw new Error("Cancelación detenida: el código TOTP no se proporcionó correctamente.");
+  }
+
+  const { error: verifyError } = await bdSupabase.auth.mfa.verify({
+    factorId: factor.id,
+    challengeId: challenge.id,
+    code: code.trim()
+  });
+
+  if (verifyError) throw verifyError;
+
+  const { data: assurance, error: assuranceError } =
+    await bdSupabase.auth.mfa.getAuthenticatorAssuranceLevel();
+
+  if (assuranceError) throw assuranceError;
+
+  if (assurance.currentLevel !== "aal2") {
+    throw new Error("Supabase no confirmó el nivel de seguridad AAL2.");
+  }
+
+  const { data: secureMaster, error: secureError } =
+    await bdSupabase.rpc("bd_es_admin_maestro_seguro");
+
+  if (secureError) throw secureError;
+  if (secureMaster !== true) {
+    throw new Error("La verificación TOTP reciente no fue reconocida por la base de datos.");
+  }
+
+  const results = [];
+
+  for (const target of targets) {
+    const { data, error } = await bdSupabase.rpc("bd_admin_cancelar_alta", {
+      p_negocio_id: target.id,
+      p_motivo: "Negocio de prueba retirado por la cuenta maestra. Se conservan íntegramente las cuentas de correo, usuarios de Auth y el historial."
+    });
+
+    if (error) {
+      const completed = results.map(item => item.name).join(", ");
+      throw new Error(
+        (completed
+          ? "Cancelación parcial. Ya se canceló: " + completed + ". "
+          : "No se canceló ningún negocio. ") +
+        "No se pudo cancelar " + target.name + ": " + error.message
+      );
+    }
+
+    if (data?.ok !== true || data?.datos_operativos_conservados !== true) {
+      throw new Error("La función no confirmó la conservación de datos para " + target.name + ".");
+    }
+
+    results.push(target);
+  }
+
+  notify("Los dos negocios de prueba fueron cancelados. Las cuentas de correo y los usuarios de Auth se conservaron.");
+  return results;
+}
+
 function renderPlatformAdmin() {
   const root = $("platformAdminView");
   if (!root) return;
@@ -4753,6 +4862,9 @@ function renderPlatformAdmin() {
           </button>
           <button class="pa-secondary" type="button" data-pa-action="emergency">
             Consola de emergencias
+          </button>
+          <button class="pa-secondary" type="button" data-pa-action="cancel-test-businesses">
+            Retirar negocios de prueba
           </button>
           <button class="pa-back" type="button" data-pa-action="exit">
             ← Regresar al portal
@@ -4848,6 +4960,20 @@ function showPlatformAdmin(options = {}) {
           await bdMasterShowEmergencyConsole();
         } catch (error) {
           notify(error.message || "No fue posible abrir la consola de emergencias.", true);
+        }
+        return;
+      }
+
+      if (action === "cancel-test-businesses") {
+        button.disabled = true;
+        button.textContent = "Verificando y cancelando…";
+        try {
+          await bdMasterCancelTestBusinesses();
+          button.textContent = "Negocios de prueba retirados";
+        } catch (error) {
+          notify(error.message || "No fue posible cancelar los negocios de prueba.", true);
+          button.disabled = false;
+          button.textContent = "Retirar negocios de prueba";
         }
         return;
       }
