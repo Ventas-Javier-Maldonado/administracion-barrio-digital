@@ -57,7 +57,7 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
 
-const uuid = () => crypto.randomUUID();
+
 
 async function rpc(name, args = {}) {
   const { data, error } = await sb.rpc(name, args);
