@@ -14,7 +14,13 @@ const requiredFiles = [
   "sw.js",
   "catalogo.html",
   "catalogo-publico.css",
-  "catalogo-publico.js"
+  "catalogo-publico.js",
+  "negocio.html",
+  "negocio.css",
+  "negocio.js",
+  "suscripciones.html",
+  "suscripciones.css",
+  "suscripciones.js"
 ];
 
 for (const file of requiredFiles) {
