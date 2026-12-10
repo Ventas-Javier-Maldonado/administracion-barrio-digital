@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101820">
+  <meta name="description" content="Administrador de negocio Barrio Digital">
+  <title>Barrio Digital | Mi negocio</title>
+  <link rel="stylesheet" href="./negocio.css?v=1">
+</head>
+<body>
+  <section id="authScreen" class="auth-screen">
+    <form id="loginForm" class="auth-card">
+      <div class="brand-mark">BD</div>
+      <p class="eyebrow">BARRIO DIGITAL</p>
+      <h1>Administración de negocio</h1>
+      <p class="muted">Entra con tu cuenta para administrar únicamente los negocios autorizados.</p>
+      <label for="email">Correo electrónico</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Contraseña</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="btn primary full" type="submit">Iniciar sesión</button>
+      <button class="link-button" id="forgotPassword" type="button">Recuperar contraseña</button>
+      <p id="authMessage" class="message" role="alert"></p>
+    </form>
+    <form id="inviteForm" class="auth-card" hidden>
+      <div class="brand-mark">BD</div>
+      <p class="eyebrow">ACTIVACIÓN DE CUENTA</p>
+      <h1>Crear contraseña</h1>
+      <p class="muted">Define tu contraseña para entrar al negocio al que te invitaron.</p>
+      <label for="invitePassword">Nueva contraseña</label>
+      <input id="invitePassword" type="password" minlength="8" autocomplete="new-password" required>
+      <label for="invitePassword2">Confirmar contraseña</label>
+      <input id="invitePassword2" type="password" minlength="8" autocomplete="new-password" required>
+      <button class="btn primary full" type="submit">Guardar contraseña</button>
+      <p id="inviteMessage" class="message" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="noBusinessScreen" class="empty-screen" hidden>
+    <div class="empty-card">
+      <div class="brand-mark">BD</div>
+      <p class="eyebrow">CUENTA VALIDADA</p>
+      <h1 id="emptyTitle">Todavía no hay un negocio asignado</h1>
+      <p id="emptyDescription" class="muted">Tu acceso está activo. Cuando se vincule un espacio a tu cuenta, aparecerá aquí.</p>
+      <button id="emptyLogout" class="btn secondary" type="button">Cerrar sesión</button>
+    </div>
+  </section>
+
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark small">BD</div>
+        <div><strong>Barrio Digital</strong><span>Administrador de negocio</span></div>
+      </div>
+      <div class="business-control">
+        <label for="businessSelect">NEGOCIO ACTIVO</label>
+        <select id="businessSelect"></select>
+      </div>
+      <nav id="mainNav" class="nav-list" aria-label="Módulos del negocio">
+        <button class="nav-button active" data-view="home">Resumen</button>
+        <button class="nav-button" data-view="catalog">Catálogo</button>
+        <button class="nav-button" data-view="inventory">Inventario</button>
+        <button class="nav-button" data-view="tables">Mesas y consumo</button>
+        <button class="nav-button" data-view="orders">Pedidos</button>
+        <button class="nav-button" data-view="cash">Caja y ventas</button>
+        <button class="nav-button" data-view="staff">Empleados</button>
+        <button class="nav-button" data-view="promotions">Promociones</button>
+        <button class="nav-button" data-view="reports">Reportes</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="user-chip">
+          <span class="avatar" id="userInitials">BD</span>
+          <div><strong id="userEmail">Usuario</strong><small id="userRole">Cuenta activa</small></div>
+        </div>
+        <button id="logoutButton" class="logout-button" type="button">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button id="mobileMenu" class="mobile-menu" type="button" aria-label="Abrir menú">☰</button>
+        <div>
+          <p class="eyebrow" id="pageEyebrow">PANEL DEL NEGOCIO</p>
+          <h1 id="pageTitle">Resumen</h1>
+        </div>
+        <div class="topbar-meta">
+          <span class="status-dot"></span>
+          <span id="connectionText">Sesión protegida</span>
+        </div>
+      </header>
+      <div id="notice" class="notice" hidden></div>
+
+      <section id="view-home" class="view">
+        <div class="welcome">
+          <div>
+            <p class="eyebrow">TU NEGOCIO</p>
+            <h2 id="businessTitle">Bienvenido</h2>
+            <p class="muted">Administra tu operación desde un solo lugar.</p>
+          </div>
+          <button class="btn primary" data-go="catalog">Administrar catálogo</button>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card"><span>Productos</span><strong id="statProducts">0</strong><small>En tu catálogo</small></article>
+          <article class="stat-card"><span>Unidades</span><strong id="statStock">0</strong><small>Existencia registrada</small></article>
+          <article class="stat-card"><span>Stock bajo</span><strong id="statLow">0</strong><small>Requieren revisión</small></article>
+          <article class="stat-card"><span>Caja</span><strong id="statCash">Cerrada</strong><small id="statCashDetail">Sin sesión abierta</small></article>
+        </div>
+        <div class="panel-grid">
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Inventario por revisar</h3><p class="muted">Productos al mínimo o por debajo.</p></div><button class="text-button" data-go="inventory">Ver inventario</button></div>
+            <div id="lowStockList" class="simple-list"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Últimos movimientos</h3><p class="muted">Actividad reciente de inventario.</p></div><button class="text-button" data-go="inventory">Ver historial</button></div>
+            <div id="recentMovements" class="simple-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="view-catalog" class="view" hidden>
+        <div class="section-heading"><div><h2>Catálogo</h2><p class="muted">Productos, fotografías, categorías, precios y publicación.</p></div><div class="toolbar-actions"><button class="btn secondary" id="newCategory">Nueva categoría</button><button class="btn primary" id="newProduct">Agregar producto</button></div></div>
+        <div class="filter-row"><input id="productSearch" type="search" placeholder="Buscar producto, código o descripción"><select id="productFilter"><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option><option value="unpublished">Sin publicar</option></select></div>
+        <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Existencia</th><th>Publicación</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="productsBody"></tbody></table></div>
+        <div class="section-heading compact"><div><h3>Categorías</h3><p class="muted">Organización del catálogo.</p></div></div>
+        <div id="categoriesList" class="category-list"></div>
+      </section>
+
+      <section id="view-inventory" class="view" hidden>
+        <div class="section-heading"><div><h2>Inventario</h2><p class="muted">Entradas, salidas, ajustes, insumos y existencias.</p></div><button class="btn primary" id="newStockMovement">Registrar movimiento</button></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Existencias de productos</h3><p class="muted">Stock actual y mínimo por artículo.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Existencia</th><th>Mínimo</th><th>Unidad</th><th>Estado</th></tr></thead><tbody id="stockBody"></tbody></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Historial de movimientos</h3><p class="muted">Cada movimiento registra usuario y fecha.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Movimiento</th><th>Cantidad</th><th>Anterior</th><th>Actual</th><th>Motivo</th></tr></thead><tbody id="movementBody"></tbody></table></div>
+        </div>
+        <div class="section-heading compact"><div><h3>Insumos</h3><p class="muted">Materia prima y consumibles.</p></div><button class="btn secondary" id="newInsumo">Agregar insumo</button></div>
+        <div id="insumosList" class="category-list"></div>
+      </section>
+
+      <section id="view-tables" class="view" hidden>
+        <div class="section-heading"><div><h2>Mesas y consumo</h2><p class="muted">Abre mesas, agrega consumos y cobra cuentas.</p></div><button class="btn primary" id="addTable">Agregar mesa</button></div>
+        <div id="tablesGrid" class="tables-grid"></div>
+      </section>
+
+      <section id="view-orders" class="view" hidden>
+        <div class="section-heading"><div><h2>Pedidos</h2><p class="muted">Mostrador, recoger y domicilio.</p></div><button class="btn primary" id="newOrder">Crear pedido</button></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Cuentas pendientes</h3><p class="muted">Pedidos sin cobrar.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Folio</th><th>Cliente</th><th>Tipo</th><th>Total</th><th>Fecha</th><th>Acciones</th></tr></thead><tbody id="openOrdersBody"></tbody></table></div>
+        </div>
+      </section>
+
+      <section id="view-cash" class="view" hidden>
+        <div class="section-heading"><div><h2>Caja y ventas</h2><p class="muted">Apertura, ingresos, retiros, gastos y corte.</p></div><div class="toolbar-actions"><button class="btn secondary" id="cashMovement">Registrar movimiento</button><button class="btn primary" id="cashOpen">Abrir caja</button></div></div>
+        <div id="cashPanel" class="cash-panel"></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h3>Resumen de caja</h3><p class="muted">Ventas por método y efectivo esperado.</p></div></div>
+          <div id="cashSummary" class="stats-grid inner"></div>
+        </div>
+      </section>
+
+      <section id="view-staff" class="view" hidden>
+        <div class="section-heading"><div><h2>Empleados</h2><p class="muted">Invita personas con su propia cuenta y asigna un rol.</p></div><button class="btn primary" id="inviteEmployee">Invitar empleado</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Código</th><th>Puesto</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="staffBody"></tbody></table></div>
+      </section>
+
+      <section id="view-promotions" class="view" hidden>
+        <div class="section-heading"><div><h2>Promociones</h2><p class="muted">Descuentos, precios especiales y vigencias.</p></div><button class="btn primary" id="newPromotion">Crear promoción</button></div>
+        <div id="promotionsList" class="promotion-list"></div>
+      </section>
+
+      <section id="view-reports" class="view" hidden>
+        <div class="section-heading"><div><h2>Reportes</h2><p class="muted">Ventas, métodos de pago y productos más vendidos.</p></div><button class="btn primary" id="refreshReports">Actualizar reporte</button></div>
+        <div id="reportsContent" class="panel"><p class="muted">Selecciona actualizar para consultar el resumen.</p></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="modal" class="modal">
+    <form id="modalForm">
+      <div class="modal-heading"><div><p class="eyebrow">BARRIO DIGITAL</p><h2 id="modalTitle">Formulario</h2></div><button id="modalClose" class="icon-button" type="button" aria-label="Cerrar">×</button></div>
+      <div id="modalFields" class="modal-fields"></div>
+      <p id="modalMessage" class="message" role="alert"></p>
+      <div class="modal-actions"><button id="modalCancel" class="btn secondary" type="button">Cancelar</button><button id="modalSave" class="btn primary" type="submit">Guardar</button></div>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./negocio.js?v=1"></script>
+</body>
+</html>
