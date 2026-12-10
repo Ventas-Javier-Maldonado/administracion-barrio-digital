@@ -31,6 +31,12 @@ const state = {
   permissionCatalog: [],
   insumos: [],
   promotions: [],
+  suppliers: [],
+  purchases: [],
+  deliveries: [],
+  drivers: [],
+  financeAccounts: [],
+  financeMovements: [],
   currentView: "home"
 };
 
@@ -91,9 +97,12 @@ function setView(view) {
     home: "Resumen",
     catalog: "Catálogo",
     inventory: "Inventario",
+    purchases: "Compras",
     tables: "Mesas y consumo",
+    deliveries: "Entregas",
     orders: "Pedidos",
     cash: "Caja y ventas",
+    finance: "Finanzas",
     staff: "Empleados",
     promotions: "Promociones",
     reports: "Reportes"
@@ -106,9 +115,12 @@ function applyPermissions() {
   const navMap = {
     catalog: ["catalogos.ver", "catalogos.editar", "catalogos.publicar"],
     inventory: ["inventario.ver", "inventario.editar", "inventario.movimientos"],
+    purchases: ["compras.ver", "compras.crear"],
     tables: ["mesas.ver", "mesas.gestionar", "pedidos.gestionar"],
+    deliveries: ["entregas.ver", "entregas.actualizar", "entregas.asignar"],
     orders: ["pedidos.ver", "pedidos.gestionar", "ventas.crear"],
     cash: ["caja.ver", "caja.abrir", "caja.movimientos", "caja.cerrar"],
+    finance: ["finanzas.ver", "finanzas.gestionar"],
     staff: ["empleados.ver", "empleados.crear", "empleados.editar", "empleados.asignar_roles"],
     promotions: ["promociones.ver", "promociones.gestionar"],
     reports: ["reportes.ver"]
@@ -121,6 +133,11 @@ function applyPermissions() {
   $("newCategory").hidden = !can("catalogos.editar");
   $("newStockMovement").hidden = !can("inventario.movimientos");
   $("newInsumo").hidden = !can("inventario.editar");
+  $("newSupplier").hidden = !can("compras.crear");
+  $("newPurchase").hidden = !can("compras.crear");
+  $("enableDriver").hidden = !can("entregas.asignar");
+  $("newFinanceAccount").hidden = !can("finanzas.gestionar");
+  $("newFinanceMovement").hidden = !can("finanzas.gestionar");
   $("addTable").hidden = !can("mesas.gestionar");
   $("newOrder").hidden = !can("pedidos.gestionar");
   $("cashOpen").hidden = !can("caja.abrir");
@@ -226,6 +243,35 @@ async function loadCash() {
   await Promise.allSettled(tasks);
 }
 
+async function loadPurchases() {
+  if (!(can("compras.ver") || can("compras.crear"))) return;
+  const [suppliers, purchases] = await Promise.all([
+    rpc("bd_proveedores_listar", { p_negocio_id: requireBusiness() }),
+    rpc("bd_compras_listar", { p_negocio_id: requireBusiness() })
+  ]);
+  state.suppliers = Array.isArray(suppliers) ? suppliers : [];
+  state.purchases = Array.isArray(purchases) ? purchases : [];
+}
+
+async function loadDeliveries() {
+  if (!(can("entregas.ver") || can("entregas.actualizar") || can("entregas.asignar"))) return;
+  const tasks = [rpc("bd_entregas_listar", { p_negocio_id: requireBusiness() })];
+  if (can("entregas.asignar")) tasks.push(rpc("bd_repartidores_listar", { p_negocio_id: requireBusiness() }));
+  const results = await Promise.all(tasks);
+  state.deliveries = Array.isArray(results[0]) ? results[0] : [];
+  state.drivers = Array.isArray(results[1]) ? results[1] : [];
+}
+
+async function loadFinance() {
+  if (!(can("finanzas.ver") || can("finanzas.gestionar"))) return;
+  const [accounts, movements] = await Promise.all([
+    rpc("bd_finanzas_cuentas_listar", { p_negocio_id: requireBusiness() }),
+    rpc("bd_finanzas_movimientos_listar", { p_negocio_id: requireBusiness() })
+  ]);
+  state.financeAccounts = Array.isArray(accounts) ? accounts : [];
+  state.financeMovements = Array.isArray(movements) ? movements : [];
+}
+
 async function loadEmployees() {
   if (!(can("empleados.ver") || can("empleados.editar") || can("empleados.asignar_roles"))) return;
   const [employees, catalog] = await Promise.all([
@@ -242,7 +288,10 @@ async function loadEmployees() {
 
 async function refreshAll() {
   await loadIdentity();
-  await Promise.allSettled([loadCatalog(), loadInventory(), loadTables(), loadCash(), loadEmployees()]);
+  await Promise.allSettled([
+    loadCatalog(), loadInventory(), loadTables(), loadCash(),
+    loadEmployees(), loadPurchases(), loadDeliveries(), loadFinance()
+  ]);
   renderAll();
 }
 
@@ -349,6 +398,38 @@ function renderOrders() {
   ).join("") || '<tr><td colspan="6"><div class="empty-state">No hay pedidos pendientes de cobro.</div></td></tr>';
 }
 
+function renderPurchases() {
+  $("suppliersBody").innerHTML = state.suppliers.map(s =>
+    '<tr><td><strong>' + esc(s.nombre) + '</strong><small>' + esc(s.razon_social || s.rfc || "") + '</small></td><td>' + esc(s.contacto || "—") + '</td><td>' + esc(s.telefono || "—") + '</td><td>' + esc(s.correo || "—") + '</td><td><span class="pill ' + (s.estado === "activo" ? "good" : "bad") + '">' + esc(s.estado) + '</span></td><td>' +
+    (can("compras.crear") ? '<button class="small-action" data-action="edit-supplier" data-id="' + esc(s.id) + '">Editar</button>' : '') + '</td></tr>'
+  ).join("") || '<tr><td colspan="6"><div class="empty-state">No hay proveedores registrados.</div></td></tr>';
+  $("purchasesBody").innerHTML = state.purchases.map(p => {
+    const remaining = (p.detalles || []).some(d => Number(d.cantidad_recibida) < Number(d.cantidad_solicitada));
+    return '<tr><td><strong>' + esc(p.folio) + '</strong></td><td>' + esc(p.proveedor || "—") + '</td><td>' + dateTime(p.fecha_compra) + '</td><td><span class="pill ' + (p.estado === "recibida" ? "good" : "warn") + '">' + esc(p.estado) + '</span></td><td>' + money(p.total) + '</td><td>' + money(p.pagado) + '</td><td>' + (p.detalles || []).length + '</td><td><div class="row-actions">' +
+    (can("compras.crear") && remaining && p.estado !== "cancelada" ? '<button class="small-action" data-action="receive-purchase" data-id="' + esc(p.id) + '">Recibir</button>' : '') +
+    (can("compras.crear") && Number(p.pagado || 0) < Number(p.total || 0) && p.estado !== "cancelada" ? '<button class="small-action" data-action="pay-purchase" data-id="' + esc(p.id) + '">Registrar pago</button>' : '') +
+    '</div></td></tr>';
+  }).join("") || '<tr><td colspan="8"><div class="empty-state">Todavía no hay compras.</div></td></tr>';
+}
+
+function renderDeliveries() {
+  $("deliveriesBody").innerHTML = state.deliveries.map(d =>
+    '<tr><td><strong>' + esc(d.codigo) + '</strong><small>' + esc(d.pedido_folio || "") + '</small></td><td>' + esc(d.destinatario || "Cliente") + '<small>' + esc(d.telefono || "") + '</small></td><td>' + esc(d.direccion || "—") + '</td><td>' + esc(d.repartidor || "Sin asignar") + '</td><td><span class="pill ' + (d.estado === "entregada" ? "good" : "warn") + '">' + esc(d.estado) + '</span></td><td><div class="row-actions">' +
+    (can("entregas.asignar") && d.estado !== "entregada" && d.estado !== "cancelada" ? '<button class="small-action" data-action="assign-delivery" data-id="' + esc(d.id) + '">Asignar</button>' : '') +
+    (can("entregas.actualizar") && d.estado !== "entregada" && d.estado !== "cancelada" ? '<button class="small-action" data-action="update-delivery" data-id="' + esc(d.id) + '">Actualizar estado</button>' : '') +
+    '</div></td></tr>'
+  ).join("") || '<tr><td colspan="6"><div class="empty-state">No hay entregas pendientes.</div></td></tr>';
+}
+
+function renderFinance() {
+  $("financeAccounts").innerHTML = state.financeAccounts.map(a =>
+    '<article class="category-card"><strong>' + esc(a.nombre) + '</strong><p>' + esc(a.codigo) + ' · ' + esc(a.tipo) + (a.institucion ? ' · ' + esc(a.institucion) : '') + '</p><strong>' + money(a.saldo) + '</strong><p>Saldo actual</p></article>'
+  ).join("") || '<div class="empty-state">No hay cuentas financieras. Crea la primera.</div>';
+  $("financeMovementsBody").innerHTML = state.financeMovements.map(m =>
+    '<tr><td>' + dateTime(m.fecha) + '</td><td>' + esc(m.tipo) + '</td><td><strong>' + esc(m.concepto) + '</strong><small>' + esc(m.descripcion || "") + '</small></td><td>' + esc(m.cuenta || "—") + '</td><td>' + esc(m.cuenta_destino || "—") + '</td><td>' + money(m.monto) + '</td><td><span class="pill ' + (m.estado === "registrado" ? "good" : "warn") + '">' + esc(m.estado) + '</span></td></tr>'
+  ).join("") || '<tr><td colspan="7"><div class="empty-state">No hay movimientos financieros.</div></td></tr>';
+}
+
 function renderStaff() {
   $("staffBody").innerHTML = state.employees.map(e =>
     '<tr><td><strong>' + esc(e.nombre || e.usuario_id) + '</strong><small>' + esc(e.usuario_id) + '</small></td><td>' + esc(e.codigo_personal || "—") + '</td><td>' + esc(e.puesto || "—") + '</td><td><span class="pill ' + (e.estado_personal === "activo" ? "good" : "bad") + '">' + esc(e.estado_personal) + '</span></td><td><div class="row-actions">' +
@@ -390,6 +471,9 @@ function renderAll() {
   renderTables();
   renderCash();
   renderOrders();
+  renderPurchases();
+  renderDeliveries();
+  renderFinance();
   renderStaff();
   renderPromotions();
 }
@@ -825,6 +909,199 @@ async function employeePermissionsForm(employee) {
     }, "Guardar permisos");
 }
 
+function supplierForm(supplier = null) {
+  openModal(supplier ? "Editar proveedor" : "Agregar proveedor", [
+    field("nombre", "Nombre", "text", supplier?.nombre || "", { required: true, full: true }),
+    field("razon_social", "Razón social", "text", supplier?.razon_social || ""),
+    field("rfc", "RFC", "text", supplier?.rfc || ""),
+    field("contacto", "Persona de contacto", "text", supplier?.contacto || ""),
+    field("telefono", "Teléfono", "tel", supplier?.telefono || ""),
+    field("correo", "Correo", "email", supplier?.correo || ""),
+    field("domicilio", "Domicilio", "text", supplier?.domicilio || "", { full: true }),
+    field("notas", "Notas", "textarea", supplier?.notas || "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_proveedor_guardar", {
+      p_negocio_id: requireBusiness(),
+      p_proveedor_id: supplier?.id || null,
+      p_datos: values
+    });
+  });
+}
+
+function purchaseForm() {
+  if (!state.suppliers.length) return notify("Primero registra un proveedor.", true);
+  if (!state.products.length) return notify("Primero registra productos en el catálogo.", true);
+  openModal("Registrar compra", [
+    field("proveedor_id", "Proveedor", "select", "", { required: true, full: true, choices: state.suppliers.filter(s => s.estado === "activo").map(s => ({ value: s.id, label: s.nombre })) }),
+    field("producto_id", "Producto", "select", "", { required: true, choices: state.products.map(p => ({ value: p.id, label: p.nombre })) }),
+    field("cantidad", "Cantidad", "number", 1, { min: 0.01, step: "0.01", required: true }),
+    field("costo_unitario", "Costo por unidad", "number", 0, { min: 0, step: "0.01", required: true }),
+    field("descuento", "Descuento total", "number", 0, { min: 0, step: "0.01" }),
+    field("impuesto", "Impuesto total", "number", 0, { min: 0, step: "0.01" }),
+    field("notas", "Notas", "textarea", "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_compra_crear", {
+      p_negocio_id: requireBusiness(),
+      p_proveedor_id: values.proveedor_id,
+      p_items: [{
+        producto_id: values.producto_id,
+        cantidad: Number(values.cantidad),
+        costo_unitario: Number(values.costo_unitario),
+        descuento: Number(values.descuento || 0),
+        impuesto: Number(values.impuesto || 0)
+      }],
+      p_notas: values.notas || null,
+      p_operacion_id: uuid()
+    });
+  }, "Crear compra");
+}
+
+function receivePurchase(purchase) {
+  const pending = (purchase.detalles || []).filter(d => Number(d.cantidad_solicitada) > Number(d.cantidad_recibida));
+  if (!pending.length) return notify("Esta compra ya está recibida.", true);
+  const fields = pending.map(d => field("qty_" + d.id, d.producto + " · pendiente " + (Number(d.cantidad_solicitada) - Number(d.cantidad_recibida)), "number",
+    Number(d.cantidad_solicitada) - Number(d.cantidad_recibida), { min: 0, step: "0.01" })).join("");
+  openModal("Recibir compra " + purchase.folio, fields, async values => {
+    const items = pending.map(d => ({
+      detalle_id: d.id,
+      cantidad: Number(values["qty_" + d.id] || 0)
+    })).filter(d => d.cantidad > 0);
+    if (!items.length) throw new Error("Indica al menos una cantidad recibida.");
+    await rpc("bd_compra_recibir", {
+      p_negocio_id: requireBusiness(),
+      p_compra_id: purchase.id,
+      p_items: items,
+      p_operacion_id: uuid()
+    });
+  }, "Confirmar recepción");
+}
+
+function purchasePaymentForm(purchase) {
+  const due = Math.max(0, Number(purchase.total || 0) - Number(purchase.pagado || 0));
+  openModal("Registrar pago · " + purchase.folio, [
+    field("monto", "Importe (saldo " + money(due) + ")", "number", due, { min: 0.01, max: due, step: "0.01", required: true }),
+    field("metodo", "Método de pago", "select", "efectivo", { choices: [
+      { value: "efectivo", label: "Efectivo" }, { value: "transferencia", label: "Transferencia" },
+      { value: "tarjeta", label: "Tarjeta" }, { value: "cheque", label: "Cheque" }, { value: "otro", label: "Otro" }
+    ] }),
+    field("referencia", "Referencia", "text", ""),
+    field("notas", "Notas", "text", "")
+  ].join(""), async values => {
+    await rpc("bd_compra_pago_registrar", {
+      p_negocio_id: requireBusiness(),
+      p_compra_id: purchase.id,
+      p_monto: Number(values.monto),
+      p_metodo_pago: values.metodo,
+      p_referencia: values.referencia || null,
+      p_notas: values.notas || null,
+      p_operacion_id: uuid()
+    });
+  }, "Registrar pago");
+}
+
+function driverForm() {
+  const choices = state.employees.filter(e => e.estado_personal === "activo").map(e => ({ value: e.usuario_id, label: e.nombre || e.codigo_personal }));
+  if (!choices.length) return notify("Primero invita y activa al empleado que será repartidor.", true);
+  openModal("Habilitar repartidor", [
+    field("usuario_id", "Empleado", "select", "", { choices, required: true, full: true }),
+    field("vehiculo", "Tipo de vehículo", "select", "motocicleta", { choices: [
+      { value: "motocicleta", label: "Motocicleta" }, { value: "automovil", label: "Automóvil" },
+      { value: "bicicleta", label: "Bicicleta" }, { value: "otro", label: "Otro" }
+    ] }),
+    field("identificador", "Identificador del vehículo", "text", ""),
+    field("notas", "Notas", "textarea", "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_repartidor_guardar", {
+      p_negocio_id: requireBusiness(),
+      p_usuario_id: values.usuario_id,
+      p_tipo_vehiculo: values.vehiculo,
+      p_identificador_vehiculo: values.identificador || null,
+      p_notas: values.notas || null
+    });
+  }, "Habilitar");
+}
+
+function assignDeliveryForm(delivery) {
+  const choices = state.drivers.map(d => ({ value: d.id, label: d.nombre + (d.tipo_vehiculo ? " · " + d.tipo_vehiculo : "") }));
+  if (!choices.length) return notify("Primero habilita un empleado como repartidor.", true);
+  openModal("Asignar entrega " + delivery.codigo, [
+    field("repartidor_id", "Repartidor", "select", "", { choices, required: true, full: true }),
+    field("motivo", "Indicaciones", "textarea", "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_entrega_asignar", {
+      p_negocio_id: requireBusiness(),
+      p_entrega_id: delivery.id,
+      p_repartidor_id: values.repartidor_id,
+      p_motivo: values.motivo || null
+    });
+  }, "Asignar");
+}
+
+function updateDeliveryForm(delivery) {
+  openModal("Actualizar entrega " + delivery.codigo, [
+    field("estado", "Nuevo estado", "select", delivery.estado, { choices: [
+      { value: "preparando", label: "Preparando" }, { value: "en_camino", label: "En camino" },
+      { value: "llegada", label: "Llegada al domicilio" }, { value: "entregada", label: "Entregada" },
+      { value: "fallida", label: "Entrega fallida" }, { value: "devuelta", label: "Devuelta" },
+      { value: "cancelada", label: "Cancelada" }
+    ] }),
+    field("descripcion", "Observaciones", "textarea", "", { full: true })
+  ].join(""), async values => {
+    await rpc("bd_entrega_actualizar", {
+      p_negocio_id: requireBusiness(),
+      p_entrega_id: delivery.id,
+      p_estado: values.estado,
+      p_descripcion: values.descripcion || null
+    });
+  }, "Actualizar");
+}
+
+function financeAccountForm() {
+  openModal("Nueva cuenta financiera", [
+    field("codigo", "Código", "text", "", { required: true }),
+    field("nombre", "Nombre de cuenta", "text", "", { required: true }),
+    field("tipo", "Tipo", "select", "banco", { choices: [
+      { value: "efectivo", label: "Efectivo" }, { value: "banco", label: "Banco" },
+      { value: "tarjeta", label: "Tarjeta" }, { value: "digital", label: "Digital" }, { value: "otro", label: "Otro" }
+    ] }),
+    field("institucion", "Institución", "text", ""),
+    field("referencia", "Referencia", "text", ""),
+    field("saldo_inicial", "Saldo inicial", "number", 0, { min: 0, step: "0.01" })
+  ].join(""), async values => {
+    await rpc("bd_finanzas_cuenta_guardar", {
+      p_negocio_id: requireBusiness(), p_cuenta_id: null, p_datos: values
+    });
+  });
+}
+
+function financeMovementForm() {
+  if (!state.financeAccounts.length) return notify("Primero crea una cuenta financiera.", true);
+  openModal("Registrar movimiento financiero", [
+    field("tipo", "Tipo", "select", "ingreso", { choices: [
+      { value: "ingreso", label: "Ingreso" }, { value: "egreso", label: "Egreso" },
+      { value: "transferencia", label: "Transferencia entre cuentas" }
+    ] }),
+    field("cuenta_id", "Cuenta de origen", "select", "", { choices: state.financeAccounts.map(a => ({ value: a.id, label: a.nombre + " · " + money(a.saldo) })) }),
+    field("cuenta_destino_id", "Cuenta destino (solo transferencia)", "select", "", { choices: [{ value: "", label: "No aplica" }, ...state.financeAccounts.map(a => ({ value: a.id, label: a.nombre }))] }),
+    field("concepto", "Concepto", "text", "", { required: true, full: true }),
+    field("monto", "Importe", "number", 0, { min: 0.01, step: "0.01", required: true }),
+    field("descripcion", "Descripción", "textarea", "", { full: true }),
+    field("referencia", "Referencia", "text", "")
+  ].join(""), async values => {
+    await rpc("bd_finanzas_movimiento_registrar", {
+      p_negocio_id: requireBusiness(),
+      p_cuenta_id: values.cuenta_id,
+      p_cuenta_destino_id: values.tipo === "transferencia" ? values.cuenta_destino_id : null,
+      p_tipo: values.tipo,
+      p_concepto: values.concepto,
+      p_monto: Number(values.monto),
+      p_descripcion: values.descripcion || null,
+      p_referencia: values.referencia || null,
+      p_operacion_id: uuid()
+    });
+  }, "Registrar movimiento");
+}
+
 async function handleAction(button) {
   const action = button.dataset.action;
   const id = button.dataset.id;
@@ -871,6 +1148,26 @@ async function handleAction(button) {
     return;
   }
   if (action === "pay-order") return payForm(id,"pedido");
+  if (action === "edit-supplier") {
+    const supplier = state.suppliers.find(s => s.id === id);
+    if (supplier) return supplierForm(supplier);
+  }
+  if (action === "receive-purchase") {
+    const purchase = state.purchases.find(p => p.id === id);
+    if (purchase) return receivePurchase(purchase);
+  }
+  if (action === "pay-purchase") {
+    const purchase = state.purchases.find(p => p.id === id);
+    if (purchase) return purchasePaymentForm(purchase);
+  }
+  if (action === "assign-delivery") {
+    const delivery = state.deliveries.find(d => d.id === id);
+    if (delivery) return assignDeliveryForm(delivery);
+  }
+  if (action === "update-delivery") {
+    const delivery = state.deliveries.find(d => d.id === id);
+    if (delivery) return updateDeliveryForm(delivery);
+  }
   if (action === "edit-employee") {
     const employee = state.employees.find(e => e.usuario_id === id);
     if (employee) return editEmployeeForm(employee);
@@ -1004,6 +1301,11 @@ $("newProduct").addEventListener("click",() => productForm());
 $("newCategory").addEventListener("click",() => categoryForm());
 $("newStockMovement").addEventListener("click",() => stockMovementForm());
 $("newInsumo").addEventListener("click",() => insumoForm());
+$("newSupplier").addEventListener("click",() => supplierForm());
+$("newPurchase").addEventListener("click",() => purchaseForm());
+$("enableDriver").addEventListener("click",() => driverForm());
+$("newFinanceAccount").addEventListener("click",() => financeAccountForm());
+$("newFinanceMovement").addEventListener("click",() => financeMovementForm());
 $("addTable").addEventListener("click",() => openModal("Agregar mesa",field("nombre","Nombre de mesa","text","",{full:true}),async values => {
   await rpc("bd_mesa_agregar",{p_negocio_id:requireBusiness(),p_nombre:values.nombre || null});
 }));
