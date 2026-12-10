@@ -4114,7 +4114,7 @@ const platformDraft = {
   domicilio: "",
   propietario_correo: platformRustikPreset ? "rodrigo.maldonado.photographer@gmail.com" : "",
   propietario_nombre: platformRustikPreset ? "Titular LA RUSTI-K" : "",
-  modulos: platformRustikPreset ? ["catalogos", "inventario"] : [],
+  modulos: ["catalogos", "inventario", "caja_ventas", "compras", "mesas_pedidos", "entregas"],
   verificaciones: {}
 };
 
@@ -4407,21 +4407,8 @@ function platformReadFields() {
     platformDraft[input.dataset.paField] = input.value.trim();
   });
 
-  /*
-   * Solo actualizar módulos cuando la pantalla actual contiene
-   * sus casillas. En las demás etapas deben conservarse.
-   */
-  const moduleInputs = root.querySelectorAll("[data-pa-module]");
-
-  if (moduleInputs.length) {
-    const modules = [];
-
-    root.querySelectorAll("[data-pa-module]:checked").forEach(input => {
-      modules.push(input.value);
-    });
-
-    platformDraft.modulos = modules;
-  }
+  // La aplicación se entrega completa: no se eligen módulos por negocio.
+  platformDraft.modulos = ["catalogos", "inventario", "caja_ventas", "compras", "mesas_pedidos", "entregas"];
 
   /*
    * Las verificaciones también se conservan al cambiar de etapa
@@ -4501,10 +4488,10 @@ function platformStageContent() {
 
   if (platformStage === 2) {
     return `
-      <h2>Propietario y módulos solicitados</h2>
+      <h2>Propietario y acceso a la aplicación</h2>
       <p class="pa-description">
-        Identifica a la persona responsable que recibirá el acceso inicial
-        de administración de su negocio. La selección de módulos es preliminar.
+        Identifica a la persona responsable que recibirá su acceso personal.
+        Todos los negocios reciben la aplicación completa desde el alta.
       </p>
 
       <div class="pa-fields">
@@ -4517,31 +4504,10 @@ function platformStageContent() {
         su acceso. Nunca se solicita ni se almacena su contraseña aquí.
       </div>
 
-      <h3>Módulos solicitados</h3>
-      <div class="pa-checks">
-        ${[
-          ["catalogos", "Catálogos"],
-          ["inventario", "Inventario"],
-          ["caja_ventas", "Caja y ventas"],
-          ["compras", "Compras"],
-          ["mesas_pedidos", "Mesas y pedidos"],
-          ["entregas", "Entregas"]
-        ].map(([value, label]) => `
-          <label class="pa-check">
-            <input
-              type="checkbox"
-              data-pa-module
-              value="${value}"
-              ${platformDraft.modulos.includes(value) ? "checked" : ""}
-            >
-            <span>${label}</span>
-          </label>
-        `).join("")}
-      </div>
-
       <div class="pa-note">
-        Los módulos seleccionados se guardarán como habilitados para este negocio.
-        Cada negocio conservará sus propios datos y permisos.
+        Incluye Catálogos, Inventario, Compras, Mesas, Pedidos, Caja,
+        Entregas, Finanzas, Clientes, Recetas, Promociones y Reportes.
+        Los empleados recibirán permisos individuales dentro de su negocio.
       </div>
     `;
   }
@@ -4551,7 +4517,7 @@ function platformStageContent() {
       ["espacio", "Espacio único disponible y correctamente identificado"],
       ["propietario", "Propietario identificado y validado"],
       ["membresia", "Membresía del propietario prevista"],
-      ["modulos", "Módulos solicitados y permisos revisados"],
+      ["funciones", "Aplicación completa y funciones habilitadas"],
       ["aislamiento", "Aislamiento entre negocios y seguridad RLS revisados"]
     ];
 
@@ -4594,7 +4560,7 @@ function platformStageContent() {
     ["Domicilio", platformDraft.domicilio],
     ["Propietario", platformDraft.propietario_nombre],
     ["Correo de acceso", platformDraft.propietario_correo],
-    ["Módulos solicitados", platformDraft.modulos.join(", ") || "Pendientes de definir"]
+    ["Aplicación incluida", "Todas las funciones disponibles"]
   ];
 
   return `
@@ -4786,13 +4752,6 @@ function showPlatformAdmin(options = {}) {
         if (missing) {
           notify("Falta completar un dato obligatorio del alta.", true);
           platformStage = missing.startsWith("propietario_") ? 2 : 1;
-          renderPlatformAdmin();
-          return;
-        }
-
-        if (!platformDraft.modulos.length) {
-          notify("Selecciona al menos un módulo.", true);
-          platformStage = 2;
           renderPlatformAdmin();
           return;
         }
