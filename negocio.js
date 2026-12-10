@@ -400,22 +400,54 @@ function renderTables() {
 }
 
 function renderCash() {
-  const session = state.cash?.session;
-  const summary = state.cash?.summary || {};
-  $("cashPanel").innerHTML = session
-    ? '<div><h3>Caja abierta</h3><p>Inicio: ' + dateTime(session.opened_at) + ' · Fondo inicial: ' + money(session.opening_cash) + '</p></div><span class="pill good">En operación</span>'
-    : '<div><h3>Caja cerrada</h3><p>Abre una sesión para registrar ventas, ingresos, gastos y retiros.</p></div><span class="pill warn">Sin sesión</span>';
+  const boxes = Array.isArray(state.cash?.cajas) ? state.cash.cajas : [];
+  const totals = boxes.reduce((acc, box) => {
+    const s = box.summary || {};
+    ["cash_sales","card_sales","transfer_sales","expected_cash"].forEach(key => {
+      acc[key] += Number(s[key] || 0);
+    });
+    return acc;
+  }, {cash_sales:0,card_sales:0,transfer_sales:0,expected_cash:0});
+
+  $("cashPanel").innerHTML = boxes.map(box => {
+    const session = box.session;
+    const summary = box.summary || {};
+    return '<article class="panel cash-box-card">' +
+      '<div class="panel-heading"><div><h3>' + esc(box.name) +
+      (box.is_main ? ' <span class="pill good">Principal</span>' : '') +
+      '</h3><p class="muted">' + esc(box.codigo) + (box.location ? ' · ' + esc(box.location) : '') +
+      '</p></div><span class="pill ' + (session ? 'good' : 'warn') + '">' +
+      (session ? 'Abierta' : 'Cerrada') + '</span></div>' +
+      (session
+        ? '<p>Inicio: ' + dateTime(session.opened_at) + ' · Fondo: ' + money(session.opening_cash) + '</p>' +
+          '<div class="stats-grid inner">' +
+          '<article class="stat-card"><span>Efectivo vendido</span><strong>' + money(summary.cash_sales) + '</strong></article>' +
+          '<article class="stat-card"><span>Tarjeta</span><strong>' + money(summary.card_sales) + '</strong></article>' +
+          '<article class="stat-card"><span>Transferencias</span><strong>' + money(summary.transfer_sales) + '</strong></article>' +
+          '<article class="stat-card"><span>Efectivo esperado</span><strong>' + money(summary.expected_cash) + '</strong></article>' +
+          '</div>' +
+          '<div class="toolbar-actions">' +
+          (can("caja.movimientos") ? '<button class="btn secondary" data-action="cash-movement" data-session="' + esc(session.id) + '">Movimiento</button>' : '') +
+          (can("caja.cerrar") ? '<button class="btn secondary" data-action="cash-close" data-session="' + esc(session.id) + '">Realizar corte</button>' : '') +
+          '</div>'
+        : '<p class="muted">Esta caja no tiene una sesión abierta.</p>' +
+          (can("caja.abrir") && box.status === "activa"
+            ? '<button class="btn primary" data-action="cash-open" data-box="' + esc(box.id) + '">Abrir esta caja</button>'
+            : '')) +
+      '</article>';
+  }).join("") || '<div class="empty-state">No hay cajas configuradas.</div>';
+
   const cards = [
-    ["Ventas efectivo", summary.cash_sales],
-    ["Tarjeta", summary.card_sales],
-    ["Transferencias", summary.transfer_sales],
-    ["Efectivo esperado", summary.expected_cash]
+    ["Ventas efectivo",totals.cash_sales],
+    ["Tarjeta",totals.card_sales],
+    ["Transferencias",totals.transfer_sales],
+    ["Efectivo esperado",totals.expected_cash]
   ];
   $("cashSummary").innerHTML = cards.map(([label,value]) =>
     '<article class="stat-card"><span>' + label + '</span><strong>' + money(value) + '</strong></article>'
   ).join("");
-  $("cashOpen").hidden = !!session || !can("caja.abrir");
-  $("cashMovement").hidden = !session || !can("caja.movimientos");
+  $("cashOpen").hidden = !can("caja.abrir") || !boxes.some(box => !box.session && box.status === "activa");
+  $("cashMovement").hidden = !can("caja.movimientos") || !boxes.some(box => !!box.session);
 }
 
 function renderOrders() {
@@ -725,21 +757,55 @@ function tableItemForm(number) {
 }
 
 function payForm(accountId, label) {
+  const isMesa = String(label || "").toLowerCase().startsWith("mesa ");
+  const openBoxes = (state.cash?.cajas || []).filter(box => box.session);
+  if (!isMesa && !openBoxes.length) {
+    return notify("Abre una caja antes de cobrar este pedido.",true);
+  }
+  const fiscalFields = [
+    field("rfc","RFC","text",""),
+    field("razon_social","Nombre o razón social","text",""),
+    field("regimen_fiscal","Régimen fiscal (clave SAT)","text",""),
+    field("codigo_postal","Código postal fiscal","text",""),
+    field("uso_cfdi","Uso de CFDI (clave SAT)","text",""),
+    field("correo_factura","Correo para factura","email","")
+  ].join("");
   openModal("Cobrar " + label,[
+    ...(!isMesa ? [field("sesion_id","Cobrar en caja","select",openBoxes[0].session.id,{
+      required:true,full:true,choices:openBoxes.map(box=>({
+        value:box.session.id,
+        label:box.name + (box.is_main ? " · Principal" : " · " + box.codigo)
+      }))
+    })] : []),
     field("metodo","Método de pago","select","efectivo",{choices:[
       {value:"efectivo",label:"Efectivo"},
       {value:"tarjeta",label:"Tarjeta"},
       {value:"transferencia",label:"Transferencia"},
       {value:"otro",label:"Otro"}
     ]}),
-    field("referencia","Referencia","text","")
+    field("referencia","Referencia","text",""),
+    field("solicitar_factura","¿El cliente solicita factura?","select","no",{
+      choices:[{value:"no",label:"No"},{value:"si",label:"Sí, capturar datos fiscales"}],
+      full:true
+    }),
+    fiscalFields
   ].join(""), async values => {
+    const factura = values.solicitar_factura === "si" ? {
+      rfc:values.rfc,
+      razon_social:values.razon_social,
+      regimen_fiscal:values.regimen_fiscal,
+      codigo_postal:values.codigo_postal,
+      uso_cfdi:values.uso_cfdi,
+      correo:values.correo_factura || null
+    } : null;
     await rpc("bd_cuenta_cobrar",{
       p_negocio_id:requireBusiness(),
       p_cuenta_id:accountId,
       p_metodo:values.metodo,
       p_operacion_id:uuid(),
-      p_referencia:values.referencia || null
+      p_referencia:values.referencia || null,
+      p_sesion_id:isMesa ? null : values.sesion_id,
+      p_factura:factura
     });
   },"Cobrar");
 }
@@ -772,22 +838,46 @@ function orderForm() {
   },"Crear pedido");
 }
 
-function openCashForm() {
+function openCashForm(boxId) {
+  const boxes = (state.cash?.cajas || []).filter(box => !box.session && box.status === "activa");
+  if (!boxes.length) return notify("No hay cajas disponibles para abrir.",true);
+  const selected = boxId || boxes[0].id;
   openModal("Abrir caja",[
+    field("caja_id","Caja","select",selected,{
+      required:true,full:true,
+      choices:boxes.map(box=>({value:box.id,label:box.name + (box.is_main ? " · Principal" : " · " + box.codigo)}))
+    }),
     field("fondo","Fondo inicial","number",0,{min:0,step:"0.01",required:true})
   ].join(""), async values => {
     await rpc("bd_caja_abrir",{
       p_negocio_id:requireBusiness(),
+      p_caja_id:values.caja_id,
       p_fondo:Number(values.fondo || 0),
       p_operacion_id:uuid()
     });
+    await refreshAll();
   },"Abrir caja");
 }
 
-function cashMovementForm() {
-  const session = state.cash?.session;
-  if (!session) return notify("Primero abre caja.",true);
-  openModal("Movimiento de caja",[
+function createCashBoxForm() {
+  openModal("Agregar caja secundaria",[
+    field("nombre","Nombre de la caja","text","","{required:true,full:true}),
+    field("ubicacion","Puesto o ubicación","text","",{full:true})
+  ].join(""),async values=>{
+    await rpc("bd_caja_crear",{
+      p_negocio_id:requireBusiness(),
+      p_nombre:values.nombre,
+      p_ubicacion:values.ubicacion || null
+    });
+    await refreshAll();
+  },"Crear caja");
+}
+
+function cashMovementForm(sessionId) {
+  const sessions = (state.cash?.cajas || []).filter(box => box.session);
+  if (!sessions.length) return notify("Primero abre una caja.",true);
+  const selected = sessions.find(box=>box.session.id===sessionId) || sessions[0];
+  openModal("Movimiento de caja · " + selected.name,[
     field("tipo","Tipo","select","ingreso",{choices:[
       {value:"ingreso",label:"Ingreso"},
       {value:"retiro",label:"Retiro"},
@@ -798,28 +888,30 @@ function cashMovementForm() {
   ].join(""), async values => {
     await rpc("bd_caja_movimiento",{
       p_negocio_id:requireBusiness(),
-      p_caja_id:session.id,
+      p_caja_id:selected.session.id,
       p_tipo:values.tipo,
       p_monto:Number(values.monto),
       p_concepto:values.concepto,
       p_operacion_id:uuid()
     });
+    await refreshAll();
   },"Registrar");
 }
 
-function closeCashForm() {
-  const session = state.cash?.session;
-  if (!session) return notify("No hay una caja abierta.",true);
-  openModal("Cerrar caja",[
+function closeCashForm(sessionId) {
+  const box = (state.cash?.cajas || []).find(item=>item.session?.id===sessionId);
+  if (!box?.session) return notify("La caja seleccionada no tiene una sesión abierta.",true);
+  openModal("Corte · " + box.name,[
     field("contado","Efectivo contado","number",0,{min:0,step:"0.01",required:true})
   ].join(""), async values => {
     const result = await rpc("bd_caja_cortar",{
       p_negocio_id:requireBusiness(),
-      p_caja_id:session.id,
+      p_caja_id:box.session.id,
       p_efectivo_contado:Number(values.contado),
       p_operacion_id:uuid()
     });
-    notify("Corte realizado. Diferencia: " + money(result?.difference || 0));
+    notify("Corte realizado en " + box.name + ". Diferencia: " + money(result?.difference || 0));
+    await refreshAll();
   },"Realizar corte");
 }
 
@@ -1296,6 +1388,10 @@ async function handleAction(button) {
     return;
   }
   if (action === "pay-order") return payForm(id,"pedido");
+  if (action === "cash-open") return openCashForm(button.dataset.box);
+  if (action === "cash-movement") return cashMovementForm(button.dataset.session);
+  if (action === "cash-close") return closeCashForm(button.dataset.session);
+  if (action === "cash-add") return createCashBoxForm();
   if (action === "edit-client") {
     const client = state.clients.find(c => c.id === id);
     if (client) return clientForm(client);
@@ -1549,6 +1645,7 @@ $("addTable").addEventListener("click",() => openModal("Agregar mesa",field("nom
 }));
 $("newOrder").addEventListener("click",() => orderForm());
 $("cashOpen").addEventListener("click",() => openCashForm());
+$("cashAdd").addEventListener("click",() => createCashBoxForm());
 $("cashMovement").addEventListener("click",() => cashMovementForm());
 $("inviteEmployee").addEventListener("click",() => inviteForm().catch(error => notify(error.message,true)));
 $("newPromotion").addEventListener("click",() => promotionForm());
