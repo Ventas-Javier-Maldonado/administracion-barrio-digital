@@ -65,6 +65,7 @@
         <button class="nav-button" data-view="tables">Mesas y consumo</button>
         <button class="nav-button" data-view="deliveries">Entregas</button>
         <button class="nav-button" data-view="orders">Pedidos</button>
+        <button class="nav-button" data-view="clients">Clientes</button>
         <button class="nav-button" data-view="cash">Caja y ventas</button>
         <button class="nav-button" data-view="finance">Finanzas</button>
         <button class="nav-button" data-view="staff">Empleados</button>
@@ -141,6 +142,8 @@
         </div>
         <div class="section-heading compact"><div><h3>Insumos</h3><p class="muted">Materia prima y consumibles.</p></div><button class="btn secondary" id="newInsumo">Agregar insumo</button></div>
         <div id="insumosList" class="category-list"></div>
+        <div class="section-heading compact"><div><h3>Recetas</h3><p class="muted">Descuenta insumos automáticamente al registrar ventas compatibles.</p></div><button class="btn secondary" id="newRecipe">Crear receta</button></div>
+        <div id="recipesList" class="category-list"></div>
       </section>
 
       <section id="view-purchases" class="view" hidden>
@@ -171,6 +174,12 @@
           <div class="panel-heading"><div><h3>Cuentas pendientes</h3><p class="muted">Pedidos sin cobrar.</p></div></div>
           <div class="table-wrap"><table><thead><tr><th>Folio</th><th>Cliente</th><th>Tipo</th><th>Total</th><th>Fecha</th><th>Acciones</th></tr></thead><tbody id="openOrdersBody"></tbody></table></div>
         </div>
+      </section>
+
+      <section id="view-clients" class="view" hidden>
+        <div class="section-heading"><div><h2>Clientes</h2><p class="muted">Contactos, teléfonos, domicilios e historial de clientes del negocio.</p></div><button class="btn primary" id="newClient">Agregar cliente</button></div>
+        <div class="filter-row"><input id="clientSearch" type="search" placeholder="Buscar cliente, teléfono o correo"></div>
+        <div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Tipo</th><th>Teléfono</th><th>Correo</th><th>Domicilio</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="clientsBody"></tbody></table></div>
       </section>
 
       <section id="view-cash" class="view" hidden>
