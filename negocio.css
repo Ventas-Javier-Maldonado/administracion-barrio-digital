@@ -760,3 +760,42 @@ td small {
   grid-column: 1 / -1;
   margin: 0;
 }
+
+.recipe-list {
+  display: grid;
+  gap: 7px;
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 3px;
+}
+.recipe-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr) 110px;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+}
+.recipe-row input[type="checkbox"] {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+}
+.recipe-row input[type="number"] {
+  min-height: 34px;
+  padding: 6px 8px;
+}
+.recipe-row strong, .recipe-row small {
+  display: block;
+}
+.recipe-row strong {
+  font-size: 11px;
+}
+.recipe-row small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
