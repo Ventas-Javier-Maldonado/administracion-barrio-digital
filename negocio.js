@@ -13,6 +13,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 const $ = id => document.getElementById(id);
+const uuid = () => crypto.randomUUID();
 const state = {
   user: null,
   subscription: null,
