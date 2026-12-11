@@ -13,6 +13,16 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 const $ = id => document.getElementById(id);
+document.querySelectorAll("[data-password-toggle]").forEach(toggle => {
+  toggle.addEventListener("click", () => {
+    const input = $(toggle.dataset.passwordToggle);
+    if (!input) return;
+    const reveal = input.type === "password";
+    input.type = reveal ? "text" : "password";
+    toggle.textContent = reveal ? "Ocultar" : "Mostrar";
+    toggle.setAttribute("aria-pressed", reveal ? "true" : "false");
+  });
+});
 const uuid = () => crypto.randomUUID();
 const state = {
   user: null,
