@@ -82,6 +82,7 @@ function render(){
       (!s.negocio_id?'<button class="action" data-action="assign" data-id="'+esc(s.id)+'">Asignar</button>':'')+
       (["activa","suspendida","pendiente"].includes(s.estado) ? '<button class="action" data-action="toggle" data-id="'+esc(s.id)+'" data-state="'+esc(s.estado)+'">'+(s.estado==="activa"?"Suspender":"Activar")+'</button>' : '')+
       '<button class="action" data-action="renew" data-id="'+esc(s.id)+'">Renovar</button>'+
+      (s.negocio_id && s.estado!=="cancelada" ? '<button class="action" data-action="cancel-business" data-id="'+esc(s.id)+'" data-business="'+esc(s.negocio_id)+'">Cancelar negocio y suscripción</button>' : '')+
       '<button class="action" data-action="history" data-id="'+esc(s.id)+'">Historial</button>'+
       '</div></td></tr>';
   }).join("")||'<tr><td colspan="7">No hay suscripciones que coincidan.</td></tr>';
@@ -148,6 +149,21 @@ $("subscriptionsBody").addEventListener("click",async event=>{
       if(!Number.isInteger(months)||months<1||months>24)return;
       await invoke("renovar",{suscripcion_id:id,meses:months});
       await loadAll();
+      return;
+    }
+    if(button.dataset.action==="cancel-business"){
+      const businessId=button.dataset.business;
+      const reason=prompt("Motivo de cancelación administrativa (quedará en la auditoría):","Alta equivocada; negocio registrado en otro proyecto Supabase.");
+      if(!reason || reason.trim().length<10) return;
+      if(!confirm("Se desactivará el negocio vinculado, se cancelará esta suscripción y se liberará el espacio. Se conservarán la cuenta Auth y el historial de auditoría. ¿Confirmas?")) return;
+      button.disabled=true;
+      await invoke("cancelar_negocio_y_suscripcion",{
+        negocio_id:businessId,
+        suscripcion_id:id,
+        motivo:reason.trim()
+      });
+      await loadAll();
+      message("pageMessage","Negocio y suscripción cancelados. Se conservó el historial administrativo.",false);
       return;
     }
     if(button.dataset.action==="history"){
