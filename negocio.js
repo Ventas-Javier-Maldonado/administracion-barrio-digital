@@ -1572,16 +1572,31 @@ $("inviteForm").addEventListener("submit",async event => {
     $("inviteMessage").textContent = "Las contraseñas deben coincidir y tener al menos 8 caracteres.";
     return;
   }
+
+  const button = $("inviteForm").querySelector('button[type="submit"]');
+  button.disabled = true;
+  $("inviteMessage").textContent = "Guardando tu contraseña…";
   try {
-    const { error } = await sb.auth.updateUser({password});
+    const { data: sessionData, error: sessionError } = await sb.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData.session) {
+      throw new Error("La invitación no tiene una sesión válida. El enlace pudo vencer; solicita que Administración reenvíe la invitación.");
+    }
+
+    const { error } = await sb.auth.updateUser({ password });
     if (error) throw error;
-    await sb.auth.signOut();
+
+    $("invitePassword").value = "";
+    $("invitePassword2").value = "";
     history.replaceState({},document.title,location.pathname);
     $("inviteForm").hidden = true;
     $("loginForm").hidden = false;
-    showAuthMessage("Contraseña creada. Ya puedes iniciar sesión.",false);
+    $("password").value = "";
+    showAuthMessage("Contraseña creada correctamente. Inicia sesión con tu correo y la nueva contraseña.",false);
   } catch (error) {
     $("inviteMessage").textContent = error.message || String(error);
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -1658,22 +1673,63 @@ $("productFilter").addEventListener("change",() => renderProducts());
 $("modalClose").addEventListener("click",() => $("modal").close());
 $("modalCancel").addEventListener("click",() => $("modal").close());
 
+function isBusinessInviteUrl() {
+  const params = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+  return params.get("auth") === "invite" ||
+    params.get("bd-recovery") === "1" ||
+    hash.get("type") === "invite" ||
+    hash.get("type") === "recovery";
+}
+
+function showInviteActivation(message = "La invitación fue validada. Crea la contraseña de tu cuenta.") {
+  $("loginForm").hidden = true;
+  $("mfaForm").hidden = true;
+  $("inviteForm").hidden = false;
+  $("authScreen").hidden = false;
+  $("workspace").hidden = true;
+  $("noBusinessScreen").hidden = true;
+  $("inviteMessage").textContent = message;
+  $("invitePassword").focus();
+}
+
+sb.auth.onAuthStateChange((event, session) => {
+  if ((event === "SIGNED_IN" || event === "PASSWORD_RECOVERY") &&
+      isBusinessInviteUrl() && session) {
+    showInviteActivation();
+  }
+});
+
 (async function init() {
   try {
     const params = new URLSearchParams(location.search);
-    const isInvite = params.get("auth") === "invite" || params.get("bd-recovery") === "1";
-    const { data } = await sb.auth.getSession();
-    if (isInvite && data.session) {
-      $("loginForm").hidden = true;
-      $("inviteForm").hidden = false;
-      $("authScreen").hidden = false;
-      $("workspace").hidden = true;
+    const code = params.get("code");
+    if (code) {
+      const { error: exchangeError } = await sb.auth.exchangeCodeForSession(code);
+      if (exchangeError) throw exchangeError;
+    }
+
+    const { data, error } = await sb.auth.getSession();
+    if (error) throw error;
+
+    if (isBusinessInviteUrl()) {
+      if (data.session) {
+        showInviteActivation();
+      } else {
+        showInviteActivation("El enlace llegó a la pantalla de activación, pero Supabase no entregó una sesión válida. El enlace pudo vencer o no completó su verificación. No escribas una contraseña todavía; solicita un enlace nuevo desde Administración.");
+        $("invitePassword").disabled = true;
+        $("invitePassword2").disabled = true;
+        $("inviteForm").querySelector('button[type="submit"]').disabled = true;
+      }
       return;
     }
-    if (data.session) {
-      await startSession();
-    }
+
+    if (data.session) await startSession();
   } catch (error) {
-    showAuthMessage(error.message || String(error));
+    if (isBusinessInviteUrl()) {
+      showInviteActivation("No se pudo validar el enlace: " + (error.message || String(error)));
+    } else {
+      showAuthMessage(error.message || String(error));
+    }
   }
 })();
