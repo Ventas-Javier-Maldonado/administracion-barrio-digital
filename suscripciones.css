@@ -93,3 +93,26 @@ td small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px
   .panel { padding: 13px; }
   .row-heading { align-items: flex-start; }
 }
+
+.password-field {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.password-field input {
+  flex: 1;
+  min-width: 0;
+}
+.password-toggle {
+  min-width: 58px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafb;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 700;
+}
+.password-toggle:hover {
+  background: #edf3f7;
+}
