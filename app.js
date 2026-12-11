@@ -4914,8 +4914,49 @@ function renderPlatformAdmin() {
           }
         </div>
       </section>
+
+      <section class="pa-card" style="margin-top:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+          <div>
+            <h2>Autorizaciones de acceso</h2>
+            <p>Revisa y autoriza propietarios de negocios registrados. Cada aprobación requiere tu código TOTP.</p>
+          </div>
+          <button class="pa-primary" type="button" data-pa-action="load-access-requests">Consultar solicitudes</button>
+        </div>
+        <div id="bdAccessRequests" style="margin-top:18px">
+          <p class="muted">Pulsa “Consultar solicitudes” para revisar las solicitudes pendientes.</p>
+        </div>
+      </section>
     </div>
   `;
+}
+
+async function bdRenderAccessRequests() {
+  const target = $("bdAccessRequests");
+  if (!target) return;
+  target.innerHTML = '<p class="muted">Validando cuenta maestra y consultando solicitudes…</p>';
+  try {
+    await bdMasterVerifyForBusinessRegistration();
+    const { data, error } = await bdSupabase.rpc("bd_admin_listar_solicitudes_acceso");
+    if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    if (!rows.length) {
+      target.innerHTML = '<p class="muted">No hay solicitudes pendientes.</p>';
+      return;
+    }
+    target.innerHTML = rows.map(row => `
+      <article style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 0;border-top:1px solid #dbe2ea">
+        <div>
+          <strong>${safe(row.nombre_comercial)}</strong>
+          <p style="margin:5px 0;color:#64748b">${safe(row.correo_propietario)}</p>
+          <small style="color:#64748b">Solicitada: ${safe(dateTime(row.solicitado_en))}</small>
+        </div>
+        <button class="pa-primary" type="button" data-pa-action="approve-access-request" data-id="${safe(row.solicitud_id)}" data-business="${safe(row.nombre_comercial)}">Autorizar acceso</button>
+      </article>
+    `).join("");
+  } catch (error) {
+    target.innerHTML = `<p style="color:#b42318">${safe(error.message || "No fue posible consultar las solicitudes.")}</p>`;
+  }
 }
 
 function showPlatformAdmin(options = {}) {
@@ -4940,6 +4981,42 @@ function showPlatformAdmin(options = {}) {
       if (!button) return;
 
       const action = button.dataset.paAction;
+
+      if (action === "load-access-requests") {
+        button.disabled = true;
+        try {
+          await bdRenderAccessRequests();
+        } finally {
+          button.disabled = false;
+        }
+        return;
+      }
+
+      if (action === "approve-access-request") {
+        const requestId = button.dataset.id;
+        const businessName = button.dataset.business || "este negocio";
+        if (!requestId || !window.confirm(`¿Autorizar el acceso a ${businessName}?`)) return;
+        button.disabled = true;
+        button.textContent = "Verificando…";
+        try {
+          await bdMasterVerifyForBusinessRegistration();
+          const { data, error } = await bdSupabase.rpc(
+            "bd_admin_aprobar_solicitud_acceso",
+            { p_solicitud_id: requestId }
+          );
+          if (error) throw error;
+          if (data?.ok !== true || data?.estado !== "aprobada") {
+            throw new Error("El servidor no confirmó la autorización.");
+          }
+          notify(`Acceso autorizado para ${businessName}.`);
+          await bdRenderAccessRequests();
+        } catch (error) {
+          notify(error.message || "No fue posible autorizar el acceso.", true);
+          button.disabled = false;
+          button.textContent = "Autorizar acceso";
+        }
+        return;
+      }
 
       if (action === "logout") {
         button.disabled = true;
