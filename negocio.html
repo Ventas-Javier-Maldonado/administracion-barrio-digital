@@ -18,7 +18,7 @@
       <label for="email">Correo electrónico</label>
       <input id="email" type="email" autocomplete="username" required>
       <label for="password">Contraseña</label>
-      <input id="password" type="password" autocomplete="current-password" required>
+      <div class="password-field"><input id="password" type="password" autocomplete="current-password" required><button class="password-toggle" type="button" data-password-toggle="password" aria-pressed="false">Mostrar</button></div>
       <button class="btn primary full" type="submit">Iniciar sesión</button>
       <button class="link-button" id="forgotPassword" type="button">Recuperar contraseña</button>
       <p id="authMessage" class="message" role="alert"></p>
@@ -39,9 +39,9 @@
       <h1>Crear contraseña</h1>
       <p class="muted">Define tu contraseña para entrar al negocio al que te invitaron.</p>
       <label for="invitePassword">Nueva contraseña</label>
-      <input id="invitePassword" type="password" minlength="8" autocomplete="new-password" required>
+      <div class="password-field"><input id="invitePassword" type="password" minlength="8" autocomplete="new-password" required><button class="password-toggle" type="button" data-password-toggle="invitePassword" aria-pressed="false">Mostrar</button></div>
       <label for="invitePassword2">Confirmar contraseña</label>
-      <input id="invitePassword2" type="password" minlength="8" autocomplete="new-password" required>
+      <div class="password-field"><input id="invitePassword2" type="password" minlength="8" autocomplete="new-password" required><button class="password-toggle" type="button" data-password-toggle="invitePassword2" aria-pressed="false">Mostrar</button></div>
       <button class="btn primary full" type="submit">Guardar contraseña</button>
       <p id="inviteMessage" class="message" role="alert"></p>
     </form>
