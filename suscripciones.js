@@ -33,7 +33,10 @@ async function verifyMaster() {
   if(!state.user)throw new Error("Inicia sesión con la cuenta maestra.");
   const {data:isMaster,error:masterError}=await rpc("bd_admin_es_cuenta_maestra");
   if(masterError)throw masterError;
-  if(isMaster!==true)throw new Error("Esta cuenta no es la cuenta maestra autorizada.");
+  if(isMaster!==true){
+    const detectedEmail=state.user.email||"correo no disponible";
+    throw new Error("La sesión activa corresponde a: "+detectedEmail+". La cuenta maestra autorizada es ventas.rodrigomaldonado@gmail.com. Cierra esa sesión e inicia con la cuenta maestra.");
+  }
   const {data:secure,error:secureError}=await rpc("bd_es_admin_maestro_seguro");
   if(secureError)throw secureError;
   if(secure===true){showManager();return;}
