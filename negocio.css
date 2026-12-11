@@ -892,3 +892,9 @@ td small {
 .cash-box-card .panel-heading {
   align-items: flex-start;
 }
+
+
+.password-field{position:relative;display:flex;align-items:center;width:100%;}
+.password-field input{padding-right:82px;}
+.password-toggle{position:absolute;right:8px;top:50%;transform:translateY(-50%);min-width:66px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:11px;cursor:pointer;}
+.password-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
