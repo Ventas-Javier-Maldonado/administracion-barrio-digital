@@ -70,7 +70,9 @@ function render(){
   );
   $("subscriptionsBody").innerHTML=filtered.map(s=>{
     const statusClass={activa:"active",pendiente:"pending",suspendida:"suspended",cancelada:"cancelled",vencida:"expired"}[s.estado]||"";
-    const business=s.negocio_id?"Asignado · "+s.negocio_id.slice(0,8):"Sin espacio";
+    const business=s.negocio_id
+      ? "Asignado · "+(s.negocio_nombre || s.negocio_id.slice(0,8))
+      : "Sin espacio";
     return '<tr>'+
       '<td><strong>'+esc(s.codigo)+'</strong><small>'+esc(s.nombre_contacto)+'</small></td>'+
       '<td>'+esc(s.correo_contacto)+'</td>'+
@@ -82,7 +84,7 @@ function render(){
       (!s.negocio_id?'<button class="action" data-action="assign" data-id="'+esc(s.id)+'">Asignar</button>':'')+
       (["activa","suspendida","pendiente"].includes(s.estado) ? '<button class="action" data-action="toggle" data-id="'+esc(s.id)+'" data-state="'+esc(s.estado)+'">'+(s.estado==="activa"?"Suspender":"Activar")+'</button>' : '')+
       '<button class="action" data-action="renew" data-id="'+esc(s.id)+'">Renovar</button>'+
-      (s.negocio_id && s.estado!=="cancelada" ? '<button class="action" data-action="cancel-business" data-id="'+esc(s.id)+'" data-business="'+esc(s.negocio_id)+'">Cancelar negocio y suscripción</button>' : '')+
+      (s.negocio_id && s.estado!=="cancelada" ? '<button class="action danger" data-action="cancel-business" data-id="'+esc(s.id)+'" data-business="'+esc(s.negocio_id)+'">Retirar negocio y cancelar</button>' : '')+
       '<button class="action" data-action="history" data-id="'+esc(s.id)+'">Historial</button>'+
       '</div></td></tr>';
   }).join("")||'<tr><td colspan="7">No hay suscripciones que coincidan.</td></tr>';
