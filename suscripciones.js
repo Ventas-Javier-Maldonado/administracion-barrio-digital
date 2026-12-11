@@ -5,6 +5,15 @@ const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
   auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true,flowType:"implicit"}
 });
 const $=id=>document.getElementById(id);
+$("togglePassword").addEventListener("click",()=>{
+  const password=$("password");
+  const showing=password.type==="text";
+  password.type=showing?"password":"text";
+  $("togglePassword").textContent=showing?"Ver":"Ocultar";
+  $("togglePassword").setAttribute("aria-label",showing?"Mostrar contraseña":"Ocultar contraseña");
+  $("togglePassword").setAttribute("aria-pressed",String(!showing));
+  password.focus();
+});
 const state={user:null,factorId:null,challengeId:null,subscriptions:[],businesses:[]};
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const date=value=>value?new Date(value).toLocaleDateString("es-MX"):"Sin fecha";
