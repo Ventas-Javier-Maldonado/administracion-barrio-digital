@@ -4931,12 +4931,12 @@ function renderPlatformAdmin() {
   `;
 }
 
-async function bdRenderAccessRequests() {
+async function bdRenderAccessRequests(verified = false) {
   const target = $("bdAccessRequests");
   if (!target) return;
   target.innerHTML = '<p class="muted">Validando cuenta maestra y consultando solicitudes…</p>';
   try {
-    await bdMasterVerifyForBusinessRegistration();
+    if (!verified) await bdMasterVerifyForBusinessRegistration();
     const { data, error } = await bdSupabase.rpc("bd_admin_listar_solicitudes_acceso");
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
@@ -5009,7 +5009,7 @@ function showPlatformAdmin(options = {}) {
             throw new Error("El servidor no confirmó la autorización.");
           }
           notify(`Acceso autorizado para ${businessName}.`);
-          await bdRenderAccessRequests();
+          await bdRenderAccessRequests(true);
         } catch (error) {
           notify(error.message || "No fue posible autorizar el acceso.", true);
           button.disabled = false;
