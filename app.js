@@ -2021,6 +2021,7 @@ function renderExpedienteSection(section, data) {
       ["Nombre comercial", b.nombre_comercial], ["Razón social", b.razon_social],
       ["RFC", b.rfc], ["Giro", b.giro_comercial], ["Responsable", b.responsable],
       ["Correo de contacto", b.correo], ["Teléfono", b.telefono], ["Domicilio", b.domicilio],
+      ["Repositorio GitHub", b.repositorio_url],
       ["Estado", b.estado], ["Espacio asignado", b.espacio_codigo],
       ["Estado del espacio", b.espacio_estado], ["ID del propietario", b.propietario_usuario_id],
       ["Membresías", b.membresias], ["Creado", dateTime(b.creado_en)],
@@ -4112,25 +4113,26 @@ async function tenantCatalogHandleSubmit(form) {
   }
 }
 
-const platformRustikPreset =
-  new URLSearchParams(window.location.search).get("alta") === "rustik";
+const platformBurger2Preset =
+  new URLSearchParams(window.location.search).get("alta") === "burger2";
 
 const platformDraft = {
-  nombre_comercial: platformRustikPreset ? "LA RUSTI-K Food" : "",
+  nombre_comercial: platformBurger2Preset ? "LA RUSTI-K BURGER 2" : "",
   razon_social: "",
   rfc: "",
-  giro_comercial: platformRustikPreset ? "Restaurante" : "",
-  responsable: platformRustikPreset ? "Responsable LA RUSTI-K" : "",
+  giro_comercial: platformBurger2Preset ? "Restaurante" : "",
+  responsable: platformBurger2Preset ? "Responsable LA RUSTI-K BURGER 2" : "",
   telefono: "",
-  correo: platformRustikPreset ? "rodrigo.maldonado.photographer@gmail.com" : "",
+  correo: platformBurger2Preset ? "rodrigo.maldonado.photographer@gmail.com" : "",
   domicilio: "",
-  propietario_correo: platformRustikPreset ? "rodrigo.maldonado.photographer@gmail.com" : "",
-  propietario_nombre: platformRustikPreset ? "Titular LA RUSTI-K" : "",
+  propietario_correo: platformBurger2Preset ? "rodrigo.maldonado.photographer@gmail.com" : "",
+  propietario_nombre: platformBurger2Preset ? "Titular LA RUSTI-K BURGER 2" : "",
+  repositorio_url: platformBurger2Preset ? "https://github.com/Ventas-Javier-Maldonado/LA-RUSTI-K-BURGUER2" : "",
   modulos: ["catalogos", "inventario", "caja_ventas", "compras", "mesas_pedidos", "entregas"],
   verificaciones: {}
 };
 
-if (platformRustikPreset) {
+if (platformBurger2Preset) {
   const cleanUrl = new URL(window.location.href);
   cleanUrl.searchParams.delete("alta");
   window.history.replaceState(
@@ -4469,7 +4471,8 @@ function platformField(key, label, type = "text", full = false) {
     "responsable",
     "correo",
     "propietario_nombre",
-    "propietario_correo"
+    "propietario_correo",
+    "repositorio_url"
   ].includes(key);
 
   return `
@@ -4532,11 +4535,17 @@ function platformStageContent() {
       <div class="pa-fields">
         ${platformField("propietario_nombre", "Nombre del propietario")}
         ${platformField("propietario_correo", "Correo de acceso", "email")}
+        ${platformField("repositorio_url", "Repositorio GitHub de la aplicación", "url", true)}
       </div>
 
       <div class="pa-note">
         Se enviará una invitación al correo del propietario para que establezca
         su acceso. Nunca se solicita ni se almacena su contraseña aquí.
+      </div>
+
+      <div class="pa-note">
+        El repositorio GitHub quedará guardado en la ficha de este negocio.
+        Captura el enlace HTTPS directo al repositorio de la aplicación.
       </div>
 
       <div class="pa-note">
@@ -4595,6 +4604,7 @@ function platformStageContent() {
     ["Domicilio", platformDraft.domicilio],
     ["Propietario", platformDraft.propietario_nombre],
     ["Correo de acceso", platformDraft.propietario_correo],
+    ["Repositorio GitHub", platformDraft.repositorio_url],
     ["Aplicación incluida", "Todas las funciones disponibles"]
   ];
 
@@ -5024,7 +5034,8 @@ function showPlatformAdmin(options = {}) {
           "correo",
           "giro_comercial",
           "propietario_nombre",
-          "propietario_correo"
+          "propietario_correo",
+          "repositorio_url"
         ];
 
         const missing = requiredFields.find(key => !String(platformDraft[key] || "").trim());
@@ -5035,7 +5046,7 @@ function showPlatformAdmin(options = {}) {
           return;
         }
 
-        const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nSe enviará invitación a ${platformDraft.propietario_correo}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
+        const confirmText = `Se registrará y ACTIVARÁ ${platformDraft.nombre_comercial}.\n\nPropietario: ${platformDraft.propietario_correo}.\nRepositorio GitHub: ${platformDraft.repositorio_url}.\n\nInstalación: $1,350.00 (pendiente de cobro).\nMensualidad: $157.00.\n\n¿Confirmas el alta?`;
         if (!window.confirm(confirmText)) {
           platformNotice = { message: "Alta cancelada. No se creó ningún negocio.", error: false };
           renderPlatformAdmin();
