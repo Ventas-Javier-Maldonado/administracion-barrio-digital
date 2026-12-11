@@ -4739,6 +4739,24 @@ async function bdMasterVerifyForBusinessRegistration() {
 }
 
 
+async function bdEnsureMasterTotp() {
+  let { data: secure, error } =
+    await bdSupabase.rpc("bd_es_admin_maestro_seguro");
+  if (error) throw error;
+  if (secure === true) return true;
+
+  await bdMasterVerifyForBusinessRegistration();
+
+  ({ data: secure, error } =
+    await bdSupabase.rpc("bd_es_admin_maestro_seguro"));
+  if (error) throw error;
+  if (secure !== true) {
+    throw new Error("La base de datos no confirmó la verificación TOTP reciente.");
+  }
+  return true;
+}
+
+
 async function bdMasterCancelTestBusinesses() {
   const targets = [
     {
@@ -4936,7 +4954,7 @@ async function bdRenderAccessRequests(verified = false) {
   if (!target) return;
   target.innerHTML = '<p class="muted">Validando cuenta maestra y consultando solicitudes…</p>';
   try {
-    if (!verified) await bdMasterVerifyForBusinessRegistration();
+    if (!verified) await bdEnsureMasterTotp();
     const { data, error } = await bdSupabase.rpc("bd_admin_listar_solicitudes_acceso");
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
@@ -4999,7 +5017,7 @@ function showPlatformAdmin(options = {}) {
         button.disabled = true;
         button.textContent = "Verificando…";
         try {
-          await bdMasterVerifyForBusinessRegistration();
+          await bdEnsureMasterTotp();
           const { data, error } = await bdSupabase.rpc(
             "bd_admin_aprobar_solicitud_acceso",
             { p_solicitud_id: requestId }
