@@ -4947,6 +4947,10 @@ function renderPlatformAdmin() {
       </section>
     </div>
   `;
+
+  if (bdMasterVerified) {
+    bdRenderAccessRequests(true);
+  }
 }
 
 async function bdRenderAccessRequests(verified = false) {
