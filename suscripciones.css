@@ -63,6 +63,7 @@ td strong { display: block; font-size: 12px; }
 td small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .action { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; color: var(--blue); font-size: 10px; font-weight: 700; }
+.action.danger { border-color: #efd3d3; color: var(--red); background: #fffafa; }
 .pill { display: inline-block; border-radius: 30px; padding: 4px 8px; background: #edf1f4; color: #56636e; font-size: 9px; font-weight: 700; }
 .pill.active { background: #e7f5ef; color: var(--green); }
 .pill.pending { background: #fff4e4; color: #996316; }
