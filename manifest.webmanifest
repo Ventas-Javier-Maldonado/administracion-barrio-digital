@@ -1,11 +1,11 @@
 
 {
-  "id": "./",
+  "id": "/administracion-barrio-digital/",
   "name": "Barrio Digital | Centro de Operaciones",
   "short_name": "Barrio Digital",
   "description": "Centro de operaciones de Barrio Digital",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/administracion-barrio-digital/",
+  "scope": "/administracion-barrio-digital/",
   "display": "standalone",
   "background_color": "#101820",
   "theme_color": "#101820",
