@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "barrio-administracion-v20";
+const CACHE_NAME = "barrio-administracion-v21";
 
 const CORE = [
   "./",
